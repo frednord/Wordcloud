@@ -1,0 +1,13 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Fredoka', 'Trebuchet MS', 'Arial Rounded MT Bold', ui-sans-serif, system-ui, sans-serif;
+  --color-navy: #16519f;
+  --color-sky: #4fcbe9;
+  --color-coral: #f07e74;
+  --color-sun: #f8dd2e;
+}
+
+html {
+  background: #fbfaf7;
+}

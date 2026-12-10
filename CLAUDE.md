@@ -101,7 +101,7 @@ Mål:
 
 PDF genereras direkt som:
 
-- A4 Portrait
+- A4 liggande (landscape), som referens-PDF:erna
 - 300 DPI
 
 utan extra frågor.
