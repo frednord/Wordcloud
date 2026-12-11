@@ -34,6 +34,29 @@ describe('App (simple mode)', () => {
     expect(screen.getByText(/8 unika rader av totalt 11 rader/)).toBeInTheDocument()
   })
 
+  it('clears everything back to the defaults after asking once', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByLabelText(/Titel/), 'Klass 3B')
+    await user.click(screen.getByRole('button', { name: 'Visa ett exempel' }))
+    await user.click(screen.getByRole('checkbox', { name: /Lås placering/ }))
+    await user.click(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' }))
+
+    await user.click(screen.getByRole('button', { name: 'Rensa allt' }))
+    await user.click(screen.getByRole('button', { name: 'Avbryt' }))
+    expect(screen.getByLabelText(/Titel/)).toHaveValue('Klass 3B')
+
+    await user.click(screen.getByRole('button', { name: 'Rensa allt' }))
+    await user.click(screen.getByRole('button', { name: 'Ja, rensa' }))
+    expect(screen.getByLabelText(/Titel/)).toHaveValue('')
+    expect(screen.getByLabelText('Ord och meningar')).toHaveValue('')
+    expect(screen.getByRole('checkbox', { name: /Lås placering/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' })).toBeChecked()
+    expect(screen.getByRole('slider', { name: 'Visa ord' })).toHaveValue('100')
+    expect(screen.getByRole('slider', { name: 'Storlek i PDF' })).toHaveValue('100')
+    expect(screen.getByRole('button', { name: 'Skapa ordmoln' })).toBeDisabled()
+  })
+
   it('restores the last project from autosave', () => {
     localStorage.setItem(
       'wordcloud-last-project',

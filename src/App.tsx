@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Cloud, FileDown, FolderOpen, ImageDown, LoaderCircle, Save, Sparkles } from 'lucide-react'
+import { Cloud, FileDown, FolderOpen, ImageDown, LoaderCircle, RotateCcw, Save, Sparkles } from 'lucide-react'
 import { clsx } from 'clsx'
 import { describeLineCount, parseInput } from './services/parser'
 import { levelFor, shownValue } from './services/sliderValue'
@@ -82,6 +82,8 @@ export default function App() {
   const sourceRef = useRef<ReturnType<typeof parseInput>>([])
   const [cloudItems, setCloudItems] = useState<CloudItem[]>([])
   const [fileError, setFileError] = useState(false)
+  // True while "Rensa allt" waits for the user to confirm.
+  const [confirmReset, setConfirmReset] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   // A reopened older save keeps the standing oval it was drawn in. Only the
   // CSS follows this: the canvas's own size is set where it is drawn, since
@@ -244,6 +246,40 @@ export default function App() {
     if (locked ? !layout?.full : sizeFilter > 0) scheduleRelayout()
   }
 
+  /** Empties the page and puts every setting back to its default. */
+  function handleReset() {
+    if (busyRef.current) return
+    window.clearTimeout(relayoutTimer.current)
+    window.clearTimeout(fontTimer.current)
+    const defaultFonts = normalizeFonts(undefined)
+    const level = levelFor(100)
+    setTitle('')
+    setText('')
+    setSizeFilter(level)
+    setSizeFilterDraft(null)
+    setLockLayout(true)
+    setSplitLines(true)
+    setFonts(defaultFonts)
+    fontsRef.current = defaultFonts
+    setPdfScale(PAGE_SCALE_DEFAULT)
+    setPdfScaleDraft(null)
+    setFileError(false)
+    wantedRef.current = { level, locked: true }
+    sourceRef.current = []
+    layoutRef.current = null
+    setCloudItems([])
+    setProgress(0)
+    const canvas = canvasRef.current
+    if (canvas) {
+      // Setting the size also wipes the old drawing.
+      canvas.width = CLOUD_SIZE.width
+      canvas.height = CLOUD_SIZE.height
+    }
+    setCanvasSize(CLOUD_SIZE)
+    setStatus('idle')
+    setConfirmReset(false)
+  }
+
   /** Saves the text, the settings and, when there is one, the finished cloud. */
   async function handleSaveFile() {
     const layout = layoutRef.current
@@ -331,8 +367,8 @@ export default function App() {
         <h1 className="text-3xl font-semibold text-navy">Ordmoln</h1>
       </header>
 
-      <main className="mx-auto grid max-w-6xl gap-8 px-6 pb-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
-        <section aria-labelledby="input-heading" className="flex flex-col gap-5">
+      <main className="mx-auto grid max-w-6xl gap-8 px-6 pb-12 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:grid-rows-[auto_auto_1fr] lg:gap-y-5">
+        <section aria-labelledby="input-heading" className="flex flex-col gap-5 lg:row-span-3">
           <h2 id="input-heading" className="sr-only">
             Dina ord
           </h2>
@@ -387,23 +423,56 @@ export default function App() {
           </div>
 
           <FontPicker selected={fonts} onChange={handleFonts} />
+        </section>
 
+        {/* Comes right after the text on a phone, and right under the preview on a computer. */}
+        <div className="flex flex-wrap items-center gap-3 lg:col-start-2 lg:row-start-2 lg:justify-center">
           <button
             type="button"
             onClick={handleGenerate}
             disabled={entries.length === 0 || rendering}
-            className={clsx(buttonBase, 'self-start bg-navy px-7 py-3.5 text-lg text-white hover:bg-[#10407f]')}
+            className={clsx(buttonBase, 'bg-navy px-7 py-3.5 text-lg text-white hover:bg-[#10407f]')}
           >
             {rendering ? (
               <LoaderCircle aria-hidden className="size-5 animate-spin" />
             ) : (
               <Sparkles aria-hidden className="size-5" />
             )}
-            {status === 'ready' ? 'Skapa nytt ordmoln' : 'Skapa ordmoln'}
+            Skapa ordmoln
           </button>
-        </section>
+          {confirmReset ? (
+            <div role="group" aria-label="Rensa allt?" className="flex flex-wrap items-center gap-2">
+              <span className="text-base font-medium">Rensa allt?</span>
+              <button
+                type="button"
+                onClick={handleReset}
+                autoFocus
+                className={clsx(buttonBase, 'bg-coral px-4 text-slate-900 hover:brightness-95')}
+              >
+                Ja, rensa
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className={clsx(buttonBase, 'px-4 text-navy hover:bg-sky/10')}
+              >
+                Avbryt
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              disabled={rendering}
+              className={clsx(buttonBase, 'px-4 text-navy hover:bg-sky/10')}
+            >
+              <RotateCcw aria-hidden className="size-5" />
+              Rensa allt
+            </button>
+          )}
+        </div>
 
-        <section aria-labelledby="preview-heading" className="flex flex-col items-center gap-5">
+        <section aria-labelledby="preview-heading" className="flex flex-col items-center lg:col-start-2 lg:row-start-1">
           <h2 id="preview-heading" className="sr-only">
             Förhandsvisning
           </h2>
@@ -441,7 +510,9 @@ export default function App() {
               </p>
             )}
           </div>
+        </section>
 
+        <div className="flex flex-col items-center gap-5 lg:col-start-2 lg:row-start-3">
           <div className="flex w-full max-w-md flex-col gap-2">
             <div className="flex items-center justify-between gap-4">
               <label htmlFor="size-filter" className="text-lg font-medium">
@@ -669,7 +740,7 @@ export default function App() {
               </p>
             )}
           </div>
-        </section>
+        </div>
       </main>
     </div>
   )
