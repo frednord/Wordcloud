@@ -1,4 +1,5 @@
 import type { WordEntry } from './parser'
+import { DEFAULT_FONTS, FONTS, cssFamily, fontById, fontPicker, loadFontFiles, widestFont, type FontId } from './fonts'
 
 /** Colours sampled from the reference PDFs. */
 export const PALETTE = {
@@ -46,6 +47,8 @@ export interface CloudItem {
    * read as one sentence.
    */
   lines?: [string, string]
+  /** The font the item is drawn in. Missing in older saves, which used Fredoka. */
+  font?: FontId
 }
 
 export interface CloudSize {
@@ -80,10 +83,18 @@ const AREA_BUDGET = 3
 /** The smallest copy is this share of the largest one. */
 const SMALLEST_SHARE = 0.1
 
-/** Largest font size at which the text still fits across the oval. */
-export function maxFontSizeFor(text: string, size: CloudSize): number {
+/**
+ * Largest font size at which the text still fits across the oval. `width`
+ * is how wide the font runs compared with Fredoka.
+ */
+export function maxFontSizeFor(text: string, size: CloudSize, width = 1): number {
   const usable = size.width * 0.9
-  return usable / (Math.max(text.length, 3) * GLYPH_WIDTH_RATIO)
+  return usable / (Math.max(text.length, 3) * GLYPH_WIDTH_RATIO * width)
+}
+
+/** How wide an item's font runs compared with Fredoka. */
+function widthOf(item: Pick<CloudItem, 'font'>): number {
+  return item.font ? fontById(item.font).width : 1
 }
 
 export function minFontSize(size: CloudSize): number {
@@ -137,12 +148,14 @@ export function widestLine(item: Pick<CloudItem, 'text' | 'lines'>): string {
 export interface BuildOptions {
   /** Split long sentences over two lines. On by default. */
   splitLines?: boolean
+  /** The fonts to use. Defaults to the ones that look like the references. */
+  fonts?: readonly FontId[]
 }
 
 export function buildCloudItems(
   entries: readonly WordEntry[],
   size: CloudSize = CLOUD_SIZE,
-  { splitLines = true }: BuildOptions = {},
+  { splitLines = true, fonts = DEFAULT_FONTS }: BuildOptions = {},
 ): CloudItem[] {
   if (entries.length === 0) return []
 
@@ -154,6 +167,9 @@ export function buildCloudItems(
   const decay = Math.pow(SMALLEST_SHARE, 1 / Math.max(1, copies - 1))
   const largest = size.width * 0.14
   const smallest = minFontSize(size)
+  const pickFont = fontPicker(fonts)
+  // Copies of one entry use different fonts, so size them for the widest.
+  const width = widestFont(fonts)
 
   const items: CloudItem[] = []
   let n = 0
@@ -163,19 +179,21 @@ export function buildCloudItems(
     const split = splitLines ? splitInTwo(entry.text) : null
     const lines = split && blocks < MAX_BLOCKS ? split : undefined
     if (lines) blocks += 1
-    const oneLineCap = maxFontSizeFor(entry.text, size)
+    const oneLineCap = maxFontSizeFor(entry.text, size, width)
     // A split sentence may be as large as its longest line allows.
-    const cap = lines ? maxFontSizeFor(widestLine({ text: entry.text, lines }), size) : oneLineCap
+    const cap = lines ? maxFontSizeFor(widestLine({ text: entry.text, lines }), size, width) : oneLineCap
     const start = Math.min(cap, largest) * relative
     for (let k = 0; k < copies; k++) {
       const twoLines = lines !== undefined && k < MULTILINE_COPIES
       const fontSize = Math.max(smallest, Math.floor(Math.min(start * Math.pow(decay, k), twoLines ? cap : oneLineCap)))
+      const font = pickFont(n)
       items.push({
         text: entry.text,
         size: fontSize,
         color: COLOR_CYCLE[n % COLOR_CYCLE.length],
-        // About one in six is drawn bold and slanted, as in the references.
-        style: n % 6 === 3 ? 'emphasis' : 'regular',
+        // Script fonts stand out, like the bold script words in the references.
+        style: fontById(font).kind === 'script' ? 'emphasis' : 'regular',
+        font,
         importance: relative * Math.pow(decay, k),
         entry: entryIndex,
         ...(twoLines ? { lines } : {}),
@@ -194,7 +212,7 @@ export function buildCloudItems(
   for (const item of items) {
     if (item.lines && item.size < 3 * smallest) {
       delete item.lines
-      item.size = Math.max(smallest, Math.min(item.size, Math.floor(maxFontSizeFor(item.text, size))))
+      item.size = Math.max(smallest, Math.min(item.size, Math.floor(maxFontSizeFor(item.text, size, width))))
     }
   }
 
@@ -262,7 +280,7 @@ export function fillOval(items: readonly CloudItem[], size: CloudSize = CLOUD_SI
   return items
     .map((item) => {
       if (scale === 1) return { ...item }
-      const cap = Math.min(maxFontSizeFor(widestLine(item), size) * 0.85, size.width * LARGEST_ENLARGED)
+      const cap = Math.min(maxFontSizeFor(widestLine(item), size, widthOf(item)) * 0.85, size.width * LARGEST_ENLARGED)
       return { ...item, size: Math.max(item.size, Math.floor(Math.min(item.size * scale, cap))) }
     })
     .sort((a, b) => b.size - a.size)
@@ -289,17 +307,32 @@ export function ovalArea(size: CloudSize): number {
 /** Rough area the items cover, from font size and text length. */
 export function estimateArea(items: readonly CloudItem[]): number {
   return items.reduce((sum, item) => {
-    if (!item.lines) return sum + item.size * item.size * item.text.length * GLYPH_WIDTH_RATIO * 1.15
+    const glyph = GLYPH_WIDTH_RATIO * widthOf(item)
+    if (!item.lines) return sum + item.size * item.size * item.text.length * glyph * 1.15
     const pad = 2 * BLOCK_PADDING * item.size
-    const width = widestLine(item).length * GLYPH_WIDTH_RATIO * item.size + pad
+    const width = widestLine(item).length * glyph * item.size + pad
     return sum + width * (2 * BLOCK_LINE_HEIGHT * item.size + pad)
   }, 0)
 }
 
 /** The CSS font weight (and style) used for an item. */
-export function fontWeightFor(style: WordStyle): string {
-  return style === 'emphasis' ? 'italic 700' : '500'
+export function fontWeightFor(item: Pick<CloudItem, 'style' | 'font'>): string {
+  if (item.font) return String(fontById(item.font).weight)
+  // Older saves had no font: Fredoka, with bold italic for emphasis.
+  return item.style === 'emphasis' ? 'italic 700' : '500'
 }
+
+/** The CSS font family list used for an item. */
+export function fontFamilyFor(item: Pick<CloudItem, 'font'>): string {
+  return item.font ? cssFamily(item.font) : FONT_FAMILY
+}
+
+/**
+ * wordcloud2.js only takes one font family for the whole cloud. It is given
+ * this placeholder, and while a cloud is drawn, setting a canvas font
+ * swaps it for the family of the word being placed.
+ */
+const FAMILY_PLACEHOLDER = '__wordcloud_family__'
 
 export interface RenderOptions {
   /** Called with a value from 0 to 1 as words are placed. */
@@ -343,12 +376,21 @@ export function visibleInLayout(layout: CloudLayout, level: number): Set<number>
   return layout.full ? visibleIndices(layout.items, level, placed) : placed
 }
 
-export async function loadFonts(): Promise<void> {
+/** Loads the fonts the items use, and Fredoka for older saves and the PDF title. */
+export async function loadFonts(items: readonly Pick<CloudItem, 'font'>[] = []): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) return
-  await Promise.all([
-    document.fonts.load('500 40px "Fredoka"', 'åäö'),
-    document.fonts.load('italic 700 40px "Fredoka"', 'åäö'),
-  ])
+  const ids = new Set<FontId>(['fredoka'])
+  for (const item of items) if (item.font) ids.add(item.font)
+  await Promise.all([loadFontFiles([...ids]), document.fonts.load('italic 700 40px "Fredoka"', 'åäö').catch(() => [])])
+}
+
+/** The font families named in saved placements, so a reopened cloud can load them first. */
+export function fontsInPlacements(placements: readonly Pick<Placement, 'font'>[]): FontId[] {
+  const ids = new Set<FontId>()
+  for (const p of placements) {
+    for (const option of FONTS) if (p.font.includes(option.family)) ids.add(option.id)
+  }
+  return [...ids]
 }
 
 /** Paints the white page with the grey oval the words are placed in. */
@@ -370,7 +412,7 @@ export interface Rect {
 
 /** The CSS font for an item at its size. */
 export function fontFor(item: CloudItem): string {
-  return `${fontWeightFor(item.style)} ${item.size}px ${FONT_FAMILY}`
+  return `${fontWeightFor(item)} ${item.size}px ${fontFamilyFor(item)}`
 }
 
 export type LayoutStep = { kind: 'words'; indices: number[] } | { kind: 'block'; index: number; early: boolean }
@@ -505,7 +547,7 @@ export async function renderCloud(
   options: RenderOptions = {},
 ): Promise<Placement[]> {
   const { default: WordCloud } = await import('wordcloud')
-  await loadFonts()
+  await loadFonts(items)
 
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('Canvas stöds inte i den här webbläsaren.')
@@ -521,6 +563,20 @@ export async function renderCloud(
   }
   const placements: Placement[] = []
   const blocks: { spot: BlockSpot; item: CloudItem }[] = []
+  // Swap the placeholder family for the current word's family whenever a
+  // canvas font is set. This covers the hidden canvas wordcloud2.js measures on.
+  let family = FONT_FAMILY
+  const proto = CanvasRenderingContext2D.prototype
+  const fontProperty = Object.getOwnPropertyDescriptor(proto, 'font')
+  if (fontProperty?.set && fontProperty.get) {
+    const setFont = fontProperty.set
+    Object.defineProperty(proto, 'font', {
+      ...fontProperty,
+      set(this: CanvasRenderingContext2D, value: string) {
+        setFont.call(this, value.includes(FAMILY_PLACEHOLDER) ? value.replace(FAMILY_PLACEHOLDER, family) : value)
+      },
+    })
+  }
   // wordcloud2.js asks for an item's colour just before it fills its text,
   // so the colour callback tells which item the next fillText belongs to.
   let current = -1
@@ -552,8 +608,13 @@ export async function renderCloud(
 
       WordCloud(canvas, {
         list: indices.map((i) => [items[i].text, items[i].size, i]),
-        fontFamily: FONT_FAMILY,
-        fontWeight: (_word, _weight, _size, extra) => fontWeightFor(items[extra[0] as number].style),
+        fontFamily: FAMILY_PLACEHOLDER,
+        // Called just before the font is set, both to measure and to draw a word.
+        fontWeight: (_word, _weight, _size, extra) => {
+          const item = items[extra[0] as number]
+          family = fontFamilyFor(item)
+          return fontWeightFor(item)
+        },
         color: (_word, _weight, _size, _distance, _theta, extra) => {
           current = extra[0] as number
           return items[current].color
@@ -610,6 +671,7 @@ export async function renderCloud(
     for (const { spot, item } of blocks) drawBlock(spot, item, PALETTE.background)
   } finally {
     ctx.fillText = fillText
+    if (fontProperty) Object.defineProperty(proto, 'font', fontProperty)
   }
   options.onProgress?.(1)
   return placements

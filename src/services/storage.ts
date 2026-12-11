@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FONT_IDS, type FontId } from './fonts'
 
 export const STORAGE_KEY = 'wordcloud-last-project'
 
@@ -10,6 +11,7 @@ const itemSchema = z.object({
   importance: z.number(),
   entry: z.number().int().nonnegative(),
   lines: z.tuple([z.string(), z.string()]).optional(),
+  font: z.enum(FONT_IDS).optional(),
 })
 
 const placementSchema = z.object({
@@ -46,6 +48,8 @@ export const projectSchema = z.object({
   lockLayout: z.boolean().optional(),
   /** Whether long sentences may be split over two lines. Missing in older saves. */
   splitLines: z.boolean().optional(),
+  /** The chosen fonts. Missing in older saves, which then get the default fonts. */
+  fonts: z.array(z.enum(FONT_IDS)).min(1).optional(),
   /** The finished cloud, in saved files. Without it the cloud is made again from the text. */
   cloud: cloudSchema.optional(),
   updatedAt: z.string(),
@@ -58,6 +62,7 @@ export interface ProjectSettings {
   sizeFilter?: number
   lockLayout?: boolean
   splitLines?: boolean
+  fonts?: FontId[]
   cloud?: SavedCloud
 }
 

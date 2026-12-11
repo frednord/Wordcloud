@@ -14,7 +14,16 @@
     "format": "prettier --write ."
   },
   "dependencies": {
+    "@fontsource/caveat": "^5.3.1",
+    "@fontsource/courgette": "^5.3.1",
     "@fontsource/fredoka": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/nunito": "^5.3.1",
+    "@fontsource/open-sans": "^5.3.1",
+    "@fontsource/oswald": "^5.3.1",
+    "@fontsource/pacifico": "^5.3.1",
+    "@fontsource/playfair-display": "^5.3.1",
+    "@fontsource/quicksand": "^5.3.1",
     "clsx": "^2.1.1",
     "file-saver": "^2.0.5",
     "jspdf": "^4.2.1",

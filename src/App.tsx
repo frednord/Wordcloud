@@ -11,9 +11,12 @@ import {
   visibleIndices,
   type CloudItem,
   type CloudLayout,
+  fontsInPlacements,
   loadFonts,
   visibleInLayout,
 } from './services/cloudGenerator'
+import { loadFontFiles, normalizeFonts, type FontId } from './services/fonts'
+import { FontPicker } from './components/FontPicker'
 import { exportPdf, exportPng } from './services/export'
 import { appendLine, removeLastLine } from './services/speech'
 import { VoiceInput } from './components/VoiceInput'
@@ -23,6 +26,8 @@ type Status = 'idle' | 'rendering' | 'ready' | 'error'
 
 /** Wait this long after the slider stops before laying the cloud out again. */
 const RELAYOUT_DELAY = 350
+/** Wait this long after the last font click before making the cloud again. */
+const FONT_DELAY = 700
 
 const EXAMPLE = [
   'Du är en snäll vän',
@@ -51,6 +56,9 @@ export default function App() {
   const [sizeFilter, setSizeFilter] = useState(saved?.sizeFilter ?? 0)
   const [lockLayout, setLockLayout] = useState(saved?.lockLayout ?? true)
   const [splitLines, setSplitLines] = useState(saved?.splitLines ?? true)
+  const [fonts, setFonts] = useState<FontId[]>(() => normalizeFonts(saved?.fonts))
+  const fontsRef = useRef(fonts)
+  const fontTimer = useRef<number | undefined>(undefined)
   // The entries the cloud on screen was made from.
   const sourceRef = useRef<ReturnType<typeof parseInput>>([])
   const [cloudItems, setCloudItems] = useState<CloudItem[]>([])
@@ -69,13 +77,19 @@ export default function App() {
   // Autosave the latest project, a moment after typing stops.
   useEffect(() => {
     const id = window.setTimeout(
-      () => saveLastProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines })),
+      () => saveLastProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, fonts })),
       400,
     )
     return () => window.clearTimeout(id)
-  }, [title, text, sizeFilter, lockLayout, splitLines])
+  }, [title, text, sizeFilter, lockLayout, splitLines, fonts])
 
-  useEffect(() => () => window.clearTimeout(relayoutTimer.current), [])
+  useEffect(
+    () => () => {
+      window.clearTimeout(relayoutTimer.current)
+      window.clearTimeout(fontTimer.current)
+    },
+    [],
+  )
 
   /** Hides words in the locked layout without moving anything. */
   function showLevel(level: number) {
@@ -128,8 +142,9 @@ export default function App() {
   async function handleGenerate() {
     if (entries.length === 0 || busyRef.current) return
     window.clearTimeout(relayoutTimer.current)
+    window.clearTimeout(fontTimer.current)
     sourceRef.current = entries
-    const items = buildCloudItems(entries, CLOUD_SIZE, { splitLines })
+    const items = buildCloudItems(entries, CLOUD_SIZE, { splitLines, fonts: fontsRef.current })
     setCloudItems(items)
     await layOut(items)
   }
@@ -138,9 +153,29 @@ export default function App() {
     setSplitLines(split)
     if (status !== 'ready' || busyRef.current) return
     window.clearTimeout(relayoutTimer.current)
-    const items = buildCloudItems(sourceRef.current, CLOUD_SIZE, { splitLines: split })
+    const items = buildCloudItems(sourceRef.current, CLOUD_SIZE, { splitLines: split, fonts: fontsRef.current })
     setCloudItems(items)
     await layOut(items)
+  }
+
+  /** Makes the cloud again in the new fonts, a moment after the last click. */
+  function handleFonts(next: FontId[]) {
+    setFonts(next)
+    fontsRef.current = next
+    window.clearTimeout(fontTimer.current)
+    if (status !== 'ready' && status !== 'rendering') return
+    const remake = () => {
+      // Wait for a running layout to finish, then use the latest choice.
+      if (busyRef.current) {
+        fontTimer.current = window.setTimeout(remake, FONT_DELAY)
+        return
+      }
+      window.clearTimeout(relayoutTimer.current)
+      const items = buildCloudItems(sourceRef.current, CLOUD_SIZE, { splitLines, fonts: fontsRef.current })
+      setCloudItems(items)
+      void layOut(items)
+    }
+    fontTimer.current = window.setTimeout(remake, FONT_DELAY)
   }
 
   /** Lays the cloud out again a moment after the slider stops, unless a layout is running. */
@@ -174,7 +209,7 @@ export default function App() {
   async function handleSaveFile() {
     const layout = layoutRef.current
     const cloud = status === 'ready' && layout ? { allItems: cloudItems, layout } : undefined
-    await downloadProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, cloud }))
+    await downloadProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, fonts, cloud }))
   }
 
   /** Opens a saved file and draws its cloud exactly as it was saved. */
@@ -183,7 +218,11 @@ export default function App() {
     setFileError(project === null)
     if (!project || busyRef.current) return
     window.clearTimeout(relayoutTimer.current)
+    window.clearTimeout(fontTimer.current)
     const level = project.sizeFilter ?? 0
+    const savedFonts = normalizeFonts(project.fonts)
+    setFonts(savedFonts)
+    fontsRef.current = savedFonts
     const locked = project.lockLayout ?? true
     setTitle(project.title)
     setText(project.text)
@@ -201,10 +240,11 @@ export default function App() {
       setStatus('idle')
       return
     }
-    await loadFonts()
+    const layout = project.cloud.layout
+    // The words are drawn straight from the file, so their fonts must be ready first.
+    await Promise.all([loadFonts(project.cloud.allItems), loadFontFiles(fontsInPlacements(layout.placements))])
     canvas.width = CLOUD_SIZE.width
     canvas.height = CLOUD_SIZE.height
-    const layout = project.cloud.layout
     layoutRef.current = layout
     setCloudItems(project.cloud.allItems)
     drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visibleInLayout(layout, level))
@@ -286,6 +326,8 @@ export default function App() {
               {entries.length > 0 && ` ${entries.length} olika ${entries.length === 1 ? 'rad' : 'rader'}.`}
             </p>
           </div>
+
+          <FontPicker selected={fonts} onChange={handleFonts} />
 
           <button
             type="button"
