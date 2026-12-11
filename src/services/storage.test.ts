@@ -42,4 +42,12 @@ describe('autosave', () => {
     expect(() => saveLastProject(createProject('a', 'b'), broken)).not.toThrow()
     expect(loadLastProject(broken)).toBeNull()
   })
+
+  it('keeps the slider settings and still reads older saves without them', () => {
+    const project = createProject('a', 'b', new Date(), { sizeFilter: 0.4, lockLayout: false })
+    expect(parseProject(serializeProject(project))).toMatchObject({ sizeFilter: 0.4, lockLayout: false })
+    const old = { version: 1, mode: 'simple', title: 'a', text: 'b', updatedAt: '2026-12-10T00:00:00Z' }
+    expect(parseProject(JSON.stringify(old))).toEqual(old)
+    expect(parseProject(JSON.stringify({ ...old, sizeFilter: 2 }))).toBeNull()
+  })
 })

@@ -15,6 +15,14 @@ describe('App (simple mode)', () => {
     expect(screen.getByRole('button', { name: 'Exportera PNG' })).toBeDisabled()
   })
 
+  it('shows the word slider at "all words" with the layout locked', () => {
+    render(<App />)
+    const slider = screen.getByRole('slider', { name: 'Visa ord' })
+    expect(slider).toHaveValue('0')
+    expect(slider).toBeDisabled()
+    expect(screen.getByRole('checkbox', { name: /Lås placering/ })).toBeChecked()
+  })
+
   it('enables the create button once there is text, and counts distinct lines', async () => {
     const user = userEvent.setup()
     render(<App />)

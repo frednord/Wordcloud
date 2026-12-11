@@ -7,14 +7,28 @@ export const projectSchema = z.object({
   mode: z.enum(['simple', 'advanced']),
   title: z.string(),
   text: z.string(),
+  /** Slider level, 0 shows every word and 1 only the largest. Missing in older saves. */
+  sizeFilter: z.number().min(0).max(1).optional(),
+  /** Whether the slider hides words in place instead of laying the cloud out again. */
+  lockLayout: z.boolean().optional(),
   updatedAt: z.string(),
 })
 
 export type Project = z.infer<typeof projectSchema>
 export type ApplicationMode = Project['mode']
 
-export function createProject(title: string, text: string, now: Date = new Date()): Project {
-  return { version: 1, mode: 'simple', title, text, updatedAt: now.toISOString() }
+export interface ProjectSettings {
+  sizeFilter?: number
+  lockLayout?: boolean
+}
+
+export function createProject(
+  title: string,
+  text: string,
+  now: Date = new Date(),
+  settings: ProjectSettings = {},
+): Project {
+  return { version: 1, mode: 'simple', title, text, ...settings, updatedAt: now.toISOString() }
 }
 
 export function serializeProject(project: Project): string {

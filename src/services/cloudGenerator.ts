@@ -32,6 +32,14 @@ export interface CloudItem {
   size: number
   color: string
   style: WordStyle
+  /**
+   * How important the item is, from 0 to 1: how often the entry was entered
+   * and which copy this is. Text length plays no part, so long sentences are
+   * not hidden before short words just because they are drawn smaller.
+   */
+  importance: number
+  /** Position of the entry in the list, most frequent first. Breaks ties. */
+  entry: number
 }
 
 export interface CloudSize {
@@ -97,7 +105,7 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
 
   const items: CloudItem[] = []
   let n = 0
-  for (const entry of kept) {
+  for (const [entryIndex, entry] of kept.entries()) {
     const relative = maxCount === 1 ? 1 : 0.45 + 0.55 * (entry.count / maxCount)
     const start = Math.min(maxFontSizeFor(entry.text, size), largest) * relative
     for (let k = 0; k < copies; k++) {
@@ -108,6 +116,8 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
         color: COLOR_CYCLE[n % COLOR_CYCLE.length],
         // About one in six is drawn bold and slanted, as in the references.
         style: n % 6 === 3 ? 'emphasis' : 'regular',
+        importance: relative * Math.pow(decay, k),
+        entry: entryIndex,
       })
       n++
     }
@@ -121,6 +131,87 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
   }
 
   return items.sort((a, b) => b.size - a.size)
+}
+
+/** How many items stay at the far right of the slider, at most. */
+export const FEWEST_ITEMS = 10
+
+/**
+ * Which items to show for a slider level from 0 (everything) to 1 (only the
+ * most important). Fewer and fewer of the small extra copies are kept until
+ * only one of each entry is left, and with many entries only the most
+ * frequent ones. The count falls geometrically, so every step of the slider
+ * feels the same. Returns indices into `items`.
+ *
+ * Pass `placed` (the items that actually got a spot in the oval) to choose
+ * only among those, so an entry whose largest copy did not fit still shows.
+ */
+export function visibleIndices(items: readonly CloudItem[], level: number, placed?: ReadonlySet<number>): Set<number> {
+  const clamped = Math.min(1, Math.max(0, level))
+  const byImportance = (a: { item: CloudItem }, b: { item: CloudItem }) =>
+    b.item.importance - a.item.importance || a.item.entry - b.item.entry
+  const ranked = items
+    .map((item, index) => ({ item, index }))
+    .filter((r) => !placed || placed.has(r.index))
+    .sort(byImportance)
+  const total = ranked.length
+  if (total === 0) return new Set()
+
+  // The largest copy of the most important entries is shown at every level.
+  const seen = new Set<number>()
+  const firsts: typeof ranked = []
+  for (const r of ranked) {
+    if (seen.has(r.item.entry)) continue
+    seen.add(r.item.entry)
+    firsts.push(r)
+  }
+  const fewest = Math.min(firsts.length, FEWEST_ITEMS)
+  const always = firsts.slice(0, fewest)
+  const keep = Math.max(fewest, Math.round(total * Math.pow(fewest / total, clamped)))
+
+  const shown = new Set(always.map((r) => r.index))
+  for (const r of ranked) {
+    if (shown.size >= keep) break
+    shown.add(r.index)
+  }
+  return shown
+}
+
+/** How much of the oval the remaining items should cover when they are enlarged. */
+const FILL_SHARE = 0.85
+/** Never make an enlarged item larger than this share of the oval's width. */
+const LARGEST_ENLARGED = 0.3
+
+/**
+ * Enlarges a reduced list so it fills the oval again. Each item keeps its
+ * size relative to the others but never grows wider than the oval. Lists
+ * that already fill the oval are returned unchanged. Sorted largest first.
+ */
+export function fillOval(items: readonly CloudItem[], size: CloudSize = CLOUD_SIZE): CloudItem[] {
+  const area = estimateArea(items)
+  const target = FILL_SHARE * ovalArea(size)
+  const scale = area > 0 && area < target ? Math.sqrt(target / area) : 1
+  return items
+    .map((item) => {
+      if (scale === 1) return { ...item }
+      const cap = Math.min(maxFontSizeFor(item.text, size) * 0.85, size.width * LARGEST_ENLARGED)
+      return { ...item, size: Math.max(item.size, Math.floor(Math.min(item.size * scale, cap))) }
+    })
+    .sort((a, b) => b.size - a.size)
+}
+
+/**
+ * The items to lay out for a slider level when the layout is not locked:
+ * the shown ones, enlarged to fill the oval. At the far left the list is
+ * returned as it is, so the cloud looks just like without the slider.
+ */
+export function itemsForLevel(items: readonly CloudItem[], level: number, size: CloudSize = CLOUD_SIZE): CloudItem[] {
+  const shown = visibleIndices(items, level)
+  if (shown.size === items.length) return [...items]
+  return fillOval(
+    items.filter((_, i) => shown.has(i)),
+    size,
+  )
 }
 
 export function ovalArea(size: CloudSize): number {
@@ -140,6 +231,18 @@ export function fontWeightFor(style: WordStyle): string {
 export interface RenderOptions {
   /** Called with a value from 0 to 1 as words are placed. */
   onProgress?: (share: number) => void
+}
+
+/** Where one item ended up, so the cloud can be redrawn without moving it. */
+export interface Placement {
+  /** Index into the items that were rendered. */
+  index: number
+  text: string
+  transform: DOMMatrix
+  font: string
+  color: string
+  x: number
+  y: number
 }
 
 async function loadFonts(): Promise<void> {
@@ -168,7 +271,7 @@ export async function renderCloud(
   canvas: HTMLCanvasElement,
   items: readonly CloudItem[],
   options: RenderOptions = {},
-): Promise<void> {
+): Promise<Placement[]> {
   const { default: WordCloud } = await import('wordcloud')
   await loadFonts()
 
@@ -180,6 +283,25 @@ export async function renderCloud(
 
   const total = items.length
   let placed = 0
+  const placements: Placement[] = []
+  // wordcloud2.js asks for an item's colour just before it fills its text,
+  // so the colour callback tells which item the next fillText belongs to.
+  let current = -1
+  const fillText = ctx.fillText.bind(ctx)
+  ctx.fillText = (text: string, x: number, y: number, maxWidth?: number) => {
+    if (current >= 0) {
+      placements.push({
+        index: current,
+        text,
+        transform: ctx.getTransform(),
+        font: ctx.font,
+        color: String(ctx.fillStyle),
+        x,
+        y,
+      })
+    }
+    fillText(text, x, y, maxWidth)
+  }
 
   await new Promise<void>((resolve) => {
     const onDrawn = () => {
@@ -189,6 +311,7 @@ export async function renderCloud(
     const onStop = () => {
       canvas.removeEventListener('wordclouddrawn', onDrawn)
       canvas.removeEventListener('wordcloudstop', onStop)
+      ctx.fillText = fillText
       options.onProgress?.(1)
       resolve()
     }
@@ -199,7 +322,10 @@ export async function renderCloud(
       list: items.map((item, i) => [item.text, item.size, i]),
       fontFamily: FONT_FAMILY,
       fontWeight: (_word, _weight, _size, extra) => fontWeightFor(items[extra[0] as number].style),
-      color: (_word, _weight, _size, _distance, _theta, extra) => items[extra[0] as number].color,
+      color: (_word, _weight, _size, _distance, _theta, extra) => {
+        current = extra[0] as number
+        return items[current].color
+      },
       weightFactor: 1,
       minSize: 0,
       clearCanvas: false,
@@ -214,4 +340,30 @@ export async function renderCloud(
       wait: 0,
     })
   })
+  return placements
+}
+
+/**
+ * Redraws an earlier cloud from its placements, showing only some items.
+ * Nothing moves, so this is how the slider hides words when the layout is locked.
+ */
+export function drawPlacements(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  placements: readonly Placement[],
+  visible: ReadonlySet<number>,
+): void {
+  ctx.save()
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  paintOval(ctx, width, height)
+  ctx.textBaseline = 'middle'
+  for (const p of placements) {
+    if (!visible.has(p.index)) continue
+    ctx.setTransform(p.transform)
+    ctx.font = p.font
+    ctx.fillStyle = p.color
+    ctx.fillText(p.text, p.x, p.y)
+  }
+  ctx.restore()
 }
