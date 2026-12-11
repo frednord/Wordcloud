@@ -11,6 +11,8 @@ export const projectSchema = z.object({
   sizeFilter: z.number().min(0).max(1).optional(),
   /** Whether the slider hides words in place instead of laying the cloud out again. */
   lockLayout: z.boolean().optional(),
+  /** Whether long sentences may be split over two lines. Missing in older saves. */
+  splitLines: z.boolean().optional(),
   updatedAt: z.string(),
 })
 
@@ -20,6 +22,7 @@ export type ApplicationMode = Project['mode']
 export interface ProjectSettings {
   sizeFilter?: number
   lockLayout?: boolean
+  splitLines?: boolean
 }
 
 export function createProject(
