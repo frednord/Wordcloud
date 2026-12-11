@@ -26,7 +26,7 @@ export function fitRect(srcWidth: number, srcHeight: number, box: Rect): Rect {
 }
 
 /** Turns a title into a safe file name, keeping å, ä and ö. */
-export function fileNameFor(title: string, extension: 'pdf' | 'png'): string {
+export function fileNameFor(title: string, extension: 'pdf' | 'png' | 'json'): string {
   const base = title
     .normalize('NFC')
     .replace(/[\\/:*?"<>|]+/g, '')

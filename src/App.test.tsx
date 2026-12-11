@@ -41,4 +41,36 @@ describe('App (simple mode)', () => {
     expect(screen.getByLabelText(/Titel/)).toHaveValue('Sparad')
     expect(screen.getByLabelText('Ord och meningar')).toHaveValue('Glad')
   })
+
+  it('has no example text in the title field', () => {
+    render(<App />)
+    expect(screen.getByLabelText(/Titel/)).not.toHaveAttribute('placeholder')
+  })
+
+  it('opens a saved file and restores its text and settings', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const project = {
+      version: 1,
+      mode: 'simple',
+      title: 'Från fil',
+      text: 'Glad\nSnäll',
+      sizeFilter: 0.5,
+      lockLayout: false,
+      updatedAt: '2026-12-11T00:00:00Z',
+    }
+    const file = new File([JSON.stringify(project)], 'moln.json', { type: 'application/json' })
+    await user.upload(screen.getByLabelText('Välj en sparad ordmolnsfil'), file)
+    expect(await screen.findByDisplayValue('Från fil')).toBeInTheDocument()
+    expect(screen.getByLabelText('Ord och meningar')).toHaveValue('Glad\nSnäll')
+    expect(screen.getByRole('checkbox', { name: /Lås placering/ })).not.toBeChecked()
+  })
+
+  it('says so when a file cannot be opened', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const file = new File(['inte ett ordmoln'], 'fel.json', { type: 'application/json' })
+    await user.upload(screen.getByLabelText('Välj en sparad ordmolnsfil'), file)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Filen kunde inte öppnas')
+  })
 })

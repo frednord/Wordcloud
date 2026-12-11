@@ -306,19 +306,44 @@ export interface RenderOptions {
   onProgress?: (share: number) => void
 }
 
+/** A canvas transform as [a, b, c, d, e, f], plain numbers so it can be saved as JSON. */
+export type Matrix = [number, number, number, number, number, number]
+
+const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0]
+
 /** Where one item ended up, so the cloud can be redrawn without moving it. */
 export interface Placement {
   /** Index into the items that were rendered. */
   index: number
   text: string
-  transform: DOMMatrix
+  transform: Matrix
   font: string
   color: string
   x: number
   y: number
 }
 
-async function loadFonts(): Promise<void> {
+function toMatrix(m: DOMMatrix): Matrix {
+  return [m.a, m.b, m.c, m.d, m.e, m.f]
+}
+
+/** A finished cloud: what was laid out and where, enough to redraw it exactly. */
+export interface CloudLayout {
+  /** The items that were laid out. */
+  items: CloudItem[]
+  placements: Placement[]
+  /** True when every item was laid out, so the slider can hide words in place. */
+  full: boolean
+}
+
+/** Which laid-out items to draw at a slider level. */
+export function visibleInLayout(layout: CloudLayout, level: number): Set<number> {
+  const placed = new Set(layout.placements.map((p) => p.index))
+  // A layout of only the shown words was made for its level: draw all of it.
+  return layout.full ? visibleIndices(layout.items, level, placed) : placed
+}
+
+export async function loadFonts(): Promise<void> {
   if (typeof document === 'undefined' || !('fonts' in document)) return
   await Promise.all([
     document.fonts.load('500 40px "Fredoka"', 'åäö'),
@@ -505,7 +530,7 @@ export async function renderCloud(
       placements.push({
         index: current,
         text,
-        transform: ctx.getTransform(),
+        transform: toMatrix(ctx.getTransform()),
         font: ctx.font,
         color: String(ctx.fillStyle),
         x,
@@ -572,7 +597,7 @@ export async function renderCloud(
           placements.push({
             index: step.index,
             text: line.text,
-            transform: new DOMMatrix(),
+            transform: IDENTITY,
             font: fontFor(item),
             color: item.color,
             x: line.x,
@@ -607,7 +632,7 @@ export function drawPlacements(
   ctx.textBaseline = 'middle'
   for (const p of placements) {
     if (!visible.has(p.index)) continue
-    ctx.setTransform(p.transform)
+    ctx.setTransform(...p.transform)
     ctx.font = p.font
     ctx.fillStyle = p.color
     ctx.fillText(p.text, p.x, p.y)
