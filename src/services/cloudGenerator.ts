@@ -40,6 +40,12 @@ export interface CloudItem {
   importance: number
   /** Position of the entry in the list, most frequent first. Breaks ties. */
   entry: number
+  /**
+   * Set when a long sentence is drawn on two lines. The lines are kept
+   * together as one horizontal block with extra space around it, so they
+   * read as one sentence.
+   */
+  lines?: [string, string]
 }
 
 export interface CloudSize {
@@ -84,6 +90,43 @@ export function minFontSize(size: CloudSize): number {
   return Math.max(10, Math.round(size.width / 110))
 }
 
+/** Sentences this long or longer may be split over two lines. */
+export const MULTILINE_MIN_LENGTH = 20
+/** Only this many of the largest copies of a sentence are split. */
+const MULTILINE_COPIES = 3
+/** At most this many two-line blocks in one cloud, to keep the layout fast. */
+export const MAX_BLOCKS = 30
+/** Line spacing of a two-line block, as a share of the font size. */
+export const BLOCK_LINE_HEIGHT = 0.98
+/** Free space kept around a two-line block, as a share of the font size. */
+export const BLOCK_PADDING = 0.35
+
+/**
+ * Splits a sentence into two lines of about the same length, at a space.
+ * Returns null for text that is too short or has no space to split at.
+ */
+export function splitInTwo(text: string): [string, string] | null {
+  if (text.length < MULTILINE_MIN_LENGTH) return null
+  let best: [string, string] | null = null
+  let bestLongest = Infinity
+  for (let i = text.indexOf(' '); i > 0; i = text.indexOf(' ', i + 1)) {
+    const first = text.slice(0, i).trim()
+    const second = text.slice(i + 1).trim()
+    const longest = Math.max(first.length, second.length)
+    if (first && second && longest < bestLongest) {
+      best = [first, second]
+      bestLongest = longest
+    }
+  }
+  return best
+}
+
+/** The text that sets an item's width: its longest line. */
+export function widestLine(item: Pick<CloudItem, 'text' | 'lines'>): string {
+  if (!item.lines) return item.text
+  return item.lines[0].length >= item.lines[1].length ? item.lines[0] : item.lines[1]
+}
+
 /**
  * Turns parsed entries into the list of items to draw.
  *
@@ -105,11 +148,19 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
 
   const items: CloudItem[] = []
   let n = 0
+  let blocks = 0
   for (const [entryIndex, entry] of kept.entries()) {
     const relative = maxCount === 1 ? 1 : 0.45 + 0.55 * (entry.count / maxCount)
-    const start = Math.min(maxFontSizeFor(entry.text, size), largest) * relative
+    const split = splitInTwo(entry.text)
+    const lines = split && blocks < MAX_BLOCKS ? split : undefined
+    if (lines) blocks += 1
+    const oneLineCap = maxFontSizeFor(entry.text, size)
+    // A split sentence may be as large as its longest line allows.
+    const cap = lines ? maxFontSizeFor(widestLine({ text: entry.text, lines }), size) : oneLineCap
+    const start = Math.min(cap, largest) * relative
     for (let k = 0; k < copies; k++) {
-      const fontSize = Math.max(smallest, Math.floor(start * Math.pow(decay, k)))
+      const twoLines = lines !== undefined && k < MULTILINE_COPIES
+      const fontSize = Math.max(smallest, Math.floor(Math.min(start * Math.pow(decay, k), twoLines ? cap : oneLineCap)))
       items.push({
         text: entry.text,
         size: fontSize,
@@ -118,6 +169,7 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
         style: n % 6 === 3 ? 'emphasis' : 'regular',
         importance: relative * Math.pow(decay, k),
         entry: entryIndex,
+        ...(twoLines ? { lines } : {}),
       })
       n++
     }
@@ -128,6 +180,13 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
   if (area > budget) {
     const scale = Math.sqrt(budget / area)
     for (const item of items) item.size = Math.max(smallest, Math.floor(item.size * scale))
+  }
+  // Splitting only helps when the sentence can be drawn fairly large.
+  for (const item of items) {
+    if (item.lines && item.size < 3 * smallest) {
+      delete item.lines
+      item.size = Math.max(smallest, Math.min(item.size, Math.floor(maxFontSizeFor(item.text, size))))
+    }
   }
 
   return items.sort((a, b) => b.size - a.size)
@@ -194,7 +253,7 @@ export function fillOval(items: readonly CloudItem[], size: CloudSize = CLOUD_SI
   return items
     .map((item) => {
       if (scale === 1) return { ...item }
-      const cap = Math.min(maxFontSizeFor(item.text, size) * 0.85, size.width * LARGEST_ENLARGED)
+      const cap = Math.min(maxFontSizeFor(widestLine(item), size) * 0.85, size.width * LARGEST_ENLARGED)
       return { ...item, size: Math.max(item.size, Math.floor(Math.min(item.size * scale, cap))) }
     })
     .sort((a, b) => b.size - a.size)
@@ -220,7 +279,12 @@ export function ovalArea(size: CloudSize): number {
 
 /** Rough area the items cover, from font size and text length. */
 export function estimateArea(items: readonly CloudItem[]): number {
-  return items.reduce((sum, item) => sum + item.size * item.size * item.text.length * GLYPH_WIDTH_RATIO * 1.15, 0)
+  return items.reduce((sum, item) => {
+    if (!item.lines) return sum + item.size * item.size * item.text.length * GLYPH_WIDTH_RATIO * 1.15
+    const pad = 2 * BLOCK_PADDING * item.size
+    const width = widestLine(item).length * GLYPH_WIDTH_RATIO * item.size + pad
+    return sum + width * (2 * BLOCK_LINE_HEIGHT * item.size + pad)
+  }, 0)
 }
 
 /** The CSS font weight (and style) used for an item. */
@@ -263,9 +327,143 @@ export function paintOval(ctx: CanvasRenderingContext2D, width: number, height: 
   ctx.fill()
 }
 
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** The CSS font for an item at its size. */
+export function fontFor(item: CloudItem): string {
+  return `${fontWeightFor(item.style)} ${item.size}px ${FONT_FAMILY}`
+}
+
+export type LayoutStep = { kind: 'words'; indices: number[] } | { kind: 'block'; index: number; early: boolean }
+
+/**
+ * Splits the size-sorted items into steps: runs of one-line words that
+ * wordcloud2.js places, and two-line blocks that this module places itself.
+ * A block needs a large free box, which is hard to find once the oval fills
+ * up, so the largest block of each sentence is placed first, somewhere in
+ * the oval. The other blocks take their turn by size like any other word.
+ */
+export function layoutSteps(items: readonly CloudItem[]): LayoutStep[] {
+  const early: LayoutStep[] = []
+  const steps: LayoutStep[] = []
+  const seen = new Set<number>()
+  items.forEach((item, index) => {
+    if (item.lines) {
+      const first = !seen.has(item.entry)
+      seen.add(item.entry)
+      ;(first ? early : steps).push({ kind: 'block', index, early: first })
+      return
+    }
+    const last = steps[steps.length - 1]
+    if (last?.kind === 'words') last.indices.push(index)
+    else steps.push({ kind: 'words', indices: [index] })
+  })
+  return [...early, ...steps]
+}
+
+/** True when the rectangle lies inside the ellipse that fills the canvas. */
+export function insideOval(rect: Rect, width: number, height: number): boolean {
+  const rx = width / 2 - 2
+  const ry = height / 2 - 2
+  const corners = [
+    [rect.x, rect.y],
+    [rect.x + rect.width, rect.y],
+    [rect.x, rect.y + rect.height],
+    [rect.x + rect.width, rect.y + rect.height],
+  ]
+  return corners.every(([x, y]) => ((x - width / 2) / rx) ** 2 + ((y - height / 2) / ry) ** 2 <= 1)
+}
+
+/** True when every sampled pixel in the rectangle is still the oval's grey. */
+function isFree(data: Uint8ClampedArray, canvasWidth: number, rect: Rect, background: readonly number[]): boolean {
+  const step = 4
+  const x0 = Math.floor(rect.x)
+  const y0 = Math.floor(rect.y)
+  const x1 = Math.ceil(rect.x + rect.width)
+  const y1 = Math.ceil(rect.y + rect.height)
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      const i = (y * canvasWidth + x) * 4
+      if (data[i] !== background[0] || data[i + 1] !== background[1] || data[i + 2] !== background[2]) return false
+    }
+  }
+  return true
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16)
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255]
+}
+
+/** Where a two-line block goes: its padded box and where each line starts. */
+interface BlockSpot {
+  box: Rect
+  lines: { text: string; x: number; y: number }[]
+}
+
+/**
+ * Finds a free spot for a two-line block, searching outward from the
+ * middle of the oval like wordcloud2.js does. Returns null when it does not fit.
+ */
+function findBlockSpot(
+  ctx: CanvasRenderingContext2D,
+  item: CloudItem & { lines: [string, string] },
+  anywhere: boolean,
+): BlockSpot | null {
+  const { width, height } = ctx.canvas
+  ctx.font = fontFor(item)
+  const widths = item.lines.map((line) => ctx.measureText(line).width)
+  const lineHeight = BLOCK_LINE_HEIGHT * item.size
+  const pad = BLOCK_PADDING * item.size
+  const boxWidth = Math.max(...widths) + 2 * pad
+  const boxHeight = 2 * lineHeight + 2 * pad
+  const data = ctx.getImageData(0, 0, width, height).data
+  const background = hexToRgb(PALETTE.background)
+  const spotAt = (cx: number, cy: number): BlockSpot | null => {
+    const box = { x: cx - boxWidth / 2, y: cy - boxHeight / 2, width: boxWidth, height: boxHeight }
+    if (!insideOval(box, width, height) || !isFree(data, width, box, background)) return null
+    return {
+      box,
+      lines: item.lines.map((text, i) => ({ text, x: cx - widths[i] / 2, y: cy + (i - 0.5) * lineHeight })),
+    }
+  }
+  if (anywhere) {
+    // A random point in the oval, so the middle is left for the largest words.
+    for (let t = 0; t < 300; t++) {
+      const r = Math.sqrt(Math.random())
+      const angle = Math.random() * Math.PI * 2
+      const spot = spotAt(
+        width / 2 + (r * Math.cos(angle) * width) / 2,
+        height / 2 + (r * Math.sin(angle) * height) / 2,
+      )
+      if (spot) return spot
+    }
+  }
+  const maxRadius = Math.hypot(width, height) / 2
+  const offset = Math.random() * Math.PI * 2
+  for (let r = 0; r < maxRadius; r += 12) {
+    const tries = Math.max(1, Math.round((2 * Math.PI * r) / 24))
+    for (let t = 0; t < tries; t++) {
+      const angle = offset + (t / tries) * Math.PI * 2
+      // Squash the circle to the oval's proportions.
+      const spot = spotAt(width / 2 + r * Math.cos(angle) * (width / height), height / 2 + r * Math.sin(angle))
+      if (spot) return spot
+    }
+  }
+  return null
+}
+
 /**
  * Draws the word cloud on the canvas. Words are only placed inside the oval:
  * wordcloud2.js treats every pixel that is not the oval's grey as taken.
+ * Two-line sentences are placed by this module in their turn; while the
+ * rest is laid out their box is painted white, which keeps other words out
+ * of the space around them, and turned back to grey at the end.
  */
 export async function renderCloud(
   canvas: HTMLCanvasElement,
@@ -283,7 +481,12 @@ export async function renderCloud(
 
   const total = items.length
   let placed = 0
+  const report = () => {
+    placed++
+    if (placed % 10 === 0) options.onProgress?.(Math.min(1, placed / total))
+  }
   const placements: Placement[] = []
+  const blocks: { spot: BlockSpot; item: CloudItem }[] = []
   // wordcloud2.js asks for an item's colour just before it fills its text,
   // so the colour callback tells which item the next fillText belongs to.
   let current = -1
@@ -303,43 +506,78 @@ export async function renderCloud(
     fillText(text, x, y, maxWidth)
   }
 
-  await new Promise<void>((resolve) => {
-    const onDrawn = () => {
-      placed++
-      if (placed % 10 === 0) options.onProgress?.(Math.min(1, placed / total))
-    }
-    const onStop = () => {
-      canvas.removeEventListener('wordclouddrawn', onDrawn)
-      canvas.removeEventListener('wordcloudstop', onStop)
-      ctx.fillText = fillText
-      options.onProgress?.(1)
-      resolve()
-    }
-    canvas.addEventListener('wordclouddrawn', onDrawn)
-    canvas.addEventListener('wordcloudstop', onStop)
+  const placeWords = (indices: number[]) =>
+    new Promise<void>((resolve) => {
+      const onStop = () => {
+        canvas.removeEventListener('wordclouddrawn', report)
+        canvas.removeEventListener('wordcloudstop', onStop)
+        resolve()
+      }
+      canvas.addEventListener('wordclouddrawn', report)
+      canvas.addEventListener('wordcloudstop', onStop)
 
-    WordCloud(canvas, {
-      list: items.map((item, i) => [item.text, item.size, i]),
-      fontFamily: FONT_FAMILY,
-      fontWeight: (_word, _weight, _size, extra) => fontWeightFor(items[extra[0] as number].style),
-      color: (_word, _weight, _size, _distance, _theta, extra) => {
-        current = extra[0] as number
-        return items[current].color
-      },
-      weightFactor: 1,
-      minSize: 0,
-      clearCanvas: false,
-      backgroundColor: PALETTE.background,
-      gridSize: 8,
-      rotateRatio: 0.55,
-      rotationSteps: 3,
-      minRotation: -Math.PI / 2,
-      maxRotation: Math.PI / 2,
-      shuffle: true,
-      drawOutOfBound: false,
-      wait: 0,
+      WordCloud(canvas, {
+        list: indices.map((i) => [items[i].text, items[i].size, i]),
+        fontFamily: FONT_FAMILY,
+        fontWeight: (_word, _weight, _size, extra) => fontWeightFor(items[extra[0] as number].style),
+        color: (_word, _weight, _size, _distance, _theta, extra) => {
+          current = extra[0] as number
+          return items[current].color
+        },
+        weightFactor: 1,
+        minSize: 0,
+        clearCanvas: false,
+        backgroundColor: PALETTE.background,
+        gridSize: 8,
+        rotateRatio: 0.55,
+        rotationSteps: 3,
+        minRotation: -Math.PI / 2,
+        maxRotation: Math.PI / 2,
+        shuffle: true,
+        drawOutOfBound: false,
+        wait: 0,
+      })
     })
-  })
+
+  const drawBlock = (spot: BlockSpot, item: CloudItem, boxColor: string) => {
+    ctx.fillStyle = boxColor
+    ctx.fillRect(spot.box.x, spot.box.y, spot.box.width, spot.box.height)
+    ctx.font = fontFor(item)
+    ctx.fillStyle = item.color
+    ctx.textBaseline = 'middle'
+    for (const line of spot.lines) fillText(line.text, line.x, line.y)
+  }
+
+  try {
+    for (const step of layoutSteps(items)) {
+      if (step.kind === 'words') {
+        await placeWords(step.indices)
+        continue
+      }
+      const item = items[step.index]
+      const spot = item.lines ? findBlockSpot(ctx, { ...item, lines: item.lines }, step.early) : null
+      if (spot) {
+        drawBlock(spot, item, '#ffffff')
+        blocks.push({ spot, item })
+        for (const line of spot.lines) {
+          placements.push({
+            index: step.index,
+            text: line.text,
+            transform: new DOMMatrix(),
+            font: fontFor(item),
+            color: item.color,
+            x: line.x,
+            y: line.y,
+          })
+        }
+      }
+      report()
+    }
+    for (const { spot, item } of blocks) drawBlock(spot, item, PALETTE.background)
+  } finally {
+    ctx.fillText = fillText
+  }
+  options.onProgress?.(1)
   return placements
 }
 

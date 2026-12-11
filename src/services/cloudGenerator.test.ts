@@ -10,6 +10,10 @@ import {
   drawPlacements,
   fillOval,
   itemsForLevel,
+  insideOval,
+  layoutSteps,
+  splitInTwo,
+  widestLine,
   fontWeightFor,
   visibleIndices,
   type Placement,
@@ -54,7 +58,23 @@ describe('buildCloudItems', () => {
   it('keeps long sentences narrow enough to fit across the oval', () => {
     const sentence = 'Du är en väldigt snäll och omtänksam vän'
     const items = buildCloudItems([{ text: sentence, count: 1 }])
-    expect(items[0].size).toBeLessThanOrEqual(maxFontSizeFor(sentence, CLOUD_SIZE))
+    for (const item of items) expect(item.size).toBeLessThanOrEqual(maxFontSizeFor(widestLine(item), CLOUD_SIZE))
+  })
+
+  it('splits the largest copies of a long sentence over two lines so it can be larger', () => {
+    const sentence = 'Du är en väldigt snäll och omtänksam vän'
+    const items = buildCloudItems([
+      { text: sentence, count: 1 },
+      { text: 'Mod', count: 1 },
+    ])
+    const copies = items.filter((i) => i.text === sentence)
+    const split = copies.filter((i) => i.lines)
+    expect(split.length).toBeGreaterThan(0)
+    expect(split[0].lines).toEqual(['Du är en väldigt snäll', 'och omtänksam vän'])
+    expect(Math.max(...split.map((i) => i.size))).toBeGreaterThan(maxFontSizeFor(sentence, CLOUD_SIZE))
+    // The small filler copies stay on one line.
+    expect(copies.some((i) => !i.lines)).toBe(true)
+    expect(items.filter((i) => i.text === 'Mod').every((i) => !i.lines)).toBe(true)
   })
 
   it('never goes below the minimum size', () => {
@@ -172,7 +192,7 @@ describe('fillOval', () => {
     const kept = items.filter((_, i) => shown.has(i))
     const filled = fillOval(kept)
     expect(estimateArea(filled)).toBeGreaterThan(estimateArea(kept))
-    for (const item of filled) expect(item.size).toBeLessThanOrEqual(maxFontSizeFor(item.text, CLOUD_SIZE))
+    for (const item of filled) expect(item.size).toBeLessThanOrEqual(maxFontSizeFor(widestLine(item), CLOUD_SIZE))
   })
 
   it('leaves a cloud that already fills the oval unchanged', () => {
@@ -212,5 +232,52 @@ describe('drawPlacements', () => {
     })
     drawPlacements(ctx, 100, 200, [at(0, 'Mod'), at(1, 'Glad'), at(2, 'Lugn')], new Set([0, 2]))
     expect(drawn).toEqual(['Mod@0,0', 'Lugn@2,4'])
+  })
+})
+
+describe('splitInTwo', () => {
+  it('splits at the space that gives the most even lines', () => {
+    expect(splitInTwo('Du är en väldigt snäll och omtänksam vän')).toEqual([
+      'Du är en väldigt snäll',
+      'och omtänksam vän',
+    ])
+  })
+
+  it('leaves short text and text without spaces alone', () => {
+    expect(splitInTwo('Bra på att pyssla')).toBeNull()
+    expect(splitInTwo('Supercalifragilisticexpialidocious')).toBeNull()
+  })
+})
+
+describe('layoutSteps', () => {
+  it('places the largest block of each sentence first, then keeps size order', () => {
+    const item = (text: string, lines?: [string, string]) => ({
+      text,
+      size: 10,
+      color: PALETTE.navy,
+      style: 'regular' as const,
+      importance: 1,
+      entry: 0,
+      ...(lines ? { lines } : {}),
+    })
+    const steps = layoutSteps([
+      item('Mod'),
+      item('Glad'),
+      item('a b', ['a', 'b']),
+      item('Lugn'),
+      item('a b', ['a', 'b']),
+    ])
+    expect(steps).toEqual([
+      { kind: 'block', index: 2, early: true },
+      { kind: 'words', indices: [0, 1, 3] },
+      { kind: 'block', index: 4, early: false },
+    ])
+  })
+})
+
+describe('insideOval', () => {
+  it('accepts a box in the middle and rejects one in a corner', () => {
+    expect(insideOval({ x: 40, y: 80, width: 20, height: 40 }, 100, 200)).toBe(true)
+    expect(insideOval({ x: 0, y: 0, width: 20, height: 20 }, 100, 200)).toBe(false)
   })
 })
