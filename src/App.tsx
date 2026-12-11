@@ -55,6 +55,9 @@ export default function App() {
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null)
   const [sizeFilter, setSizeFilter] = useState(saved?.sizeFilter ?? 0)
   const [lockLayout, setLockLayout] = useState(saved?.lockLayout ?? true)
+  const [splitLines, setSplitLines] = useState(saved?.splitLines ?? true)
+  // The entries the cloud on screen was made from.
+  const sourceRef = useRef<ReturnType<typeof parseInput>>([])
   const [cloudItems, setCloudItems] = useState<CloudItem[]>([])
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const layoutRef = useRef<Layout | null>(null)
@@ -69,11 +72,11 @@ export default function App() {
   // Autosave the latest project, a moment after typing stops.
   useEffect(() => {
     const id = window.setTimeout(
-      () => saveLastProject(createProject(title, text, new Date(), { sizeFilter, lockLayout })),
+      () => saveLastProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines })),
       400,
     )
     return () => window.clearTimeout(id)
-  }, [title, text, sizeFilter, lockLayout])
+  }, [title, text, sizeFilter, lockLayout, splitLines])
 
   useEffect(() => () => window.clearTimeout(relayoutTimer.current), [])
 
@@ -128,7 +131,17 @@ export default function App() {
   async function handleGenerate() {
     if (entries.length === 0 || busyRef.current) return
     window.clearTimeout(relayoutTimer.current)
-    const items = buildCloudItems(entries)
+    sourceRef.current = entries
+    const items = buildCloudItems(entries, CLOUD_SIZE, { splitLines })
+    setCloudItems(items)
+    await layOut(items)
+  }
+
+  async function handleSplitLines(split: boolean) {
+    setSplitLines(split)
+    if (status !== 'ready' || busyRef.current) return
+    window.clearTimeout(relayoutTimer.current)
+    const items = buildCloudItems(sourceRef.current, CLOUD_SIZE, { splitLines: split })
     setCloudItems(items)
     await layOut(items)
   }
@@ -317,6 +330,16 @@ export default function App() {
               />
               Lås placering
               <span className="text-slate-600">(orden ligger kvar när du drar)</span>
+            </label>
+            <label className="flex items-center gap-2 text-base">
+              <input
+                type="checkbox"
+                checked={splitLines}
+                onChange={(e) => void handleSplitLines(e.target.checked)}
+                disabled={status === 'rendering'}
+                className="size-5 accent-navy disabled:opacity-50"
+              />
+              Dela långa meningar på två rader
             </label>
           </div>
 

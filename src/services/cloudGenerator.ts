@@ -134,7 +134,16 @@ export function widestLine(item: Pick<CloudItem, 'text' | 'lines'>): string {
  * list still fills the whole shape. Entries entered more often start larger.
  * The list is sorted largest first, which is the order the layout places them.
  */
-export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize = CLOUD_SIZE): CloudItem[] {
+export interface BuildOptions {
+  /** Split long sentences over two lines. On by default. */
+  splitLines?: boolean
+}
+
+export function buildCloudItems(
+  entries: readonly WordEntry[],
+  size: CloudSize = CLOUD_SIZE,
+  { splitLines = true }: BuildOptions = {},
+): CloudItem[] {
   if (entries.length === 0) return []
 
   // Entries arrive most frequent first, so trimming drops the rarest ones.
@@ -151,7 +160,7 @@ export function buildCloudItems(entries: readonly WordEntry[], size: CloudSize =
   let blocks = 0
   for (const [entryIndex, entry] of kept.entries()) {
     const relative = maxCount === 1 ? 1 : 0.45 + 0.55 * (entry.count / maxCount)
-    const split = splitInTwo(entry.text)
+    const split = splitLines ? splitInTwo(entry.text) : null
     const lines = split && blocks < MAX_BLOCKS ? split : undefined
     if (lines) blocks += 1
     const oneLineCap = maxFontSizeFor(entry.text, size)

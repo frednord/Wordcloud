@@ -61,6 +61,12 @@ describe('buildCloudItems', () => {
     for (const item of items) expect(item.size).toBeLessThanOrEqual(maxFontSizeFor(widestLine(item), CLOUD_SIZE))
   })
 
+  it('keeps every sentence on one line when splitting is turned off', () => {
+    const sentence = 'Du är en väldigt snäll och omtänksam vän'
+    const items = buildCloudItems([{ text: sentence, count: 1 }], CLOUD_SIZE, { splitLines: false })
+    expect(items.every((i) => !i.lines)).toBe(true)
+  })
+
   it('splits the largest copies of a long sentence over two lines so it can be larger', () => {
     const sentence = 'Du är en väldigt snäll och omtänksam vän'
     const items = buildCloudItems([

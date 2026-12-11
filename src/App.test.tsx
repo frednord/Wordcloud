@@ -21,6 +21,7 @@ describe('App (simple mode)', () => {
     expect(slider).toHaveValue('0')
     expect(slider).toBeDisabled()
     expect(screen.getByRole('checkbox', { name: /Lås placering/ })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' })).toBeChecked()
   })
 
   it('enables the create button once there is text, and counts distinct lines', async () => {
