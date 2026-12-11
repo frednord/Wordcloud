@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cloud, FileDown, FolderOpen, ImageDown, LoaderCircle, Save, Sparkles } from 'lucide-react'
 import { clsx } from 'clsx'
-import { parseInput } from './services/parser'
+import { describeLineCount, parseInput } from './services/parser'
 import {
   CLOUD_SIZE,
   buildCloudItems,
@@ -334,7 +334,7 @@ export default function App() {
             />
             <p id="words-help" className="col-span-2 row-start-5 text-base text-slate-600 sm:row-start-4">
               En sak per rad. Det som står flera gånger blir större.
-              {entries.length > 0 && ` ${entries.length} olika ${entries.length === 1 ? 'rad' : 'rader'}.`}
+              {entries.length > 0 && ` ${describeLineCount(entries)}.`}
             </p>
           </div>
 
