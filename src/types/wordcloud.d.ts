@@ -29,6 +29,8 @@ declare module 'wordcloud' {
     rotateRatio?: number
     shape?: string | ((theta: number) => number)
     ellipticity?: number
+    /** Added by patches/wordcloud+1.2.3.patch: each word's angle in radians. */
+    rotation?: (word: string, weight: number, extra: unknown[]) => number
   }
 
   interface WordCloudFn {

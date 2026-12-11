@@ -4,6 +4,7 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
+    "postinstall": "patch-package",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
@@ -45,6 +46,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "jsdom": "^31.1.0",
     "oxlint": "^1.94.0",
+    "patch-package": "^8.0.1",
     "prettier": "^3.10.2",
     "tailwindcss": "^4.3.5",
     "typescript": "~7.0.2",

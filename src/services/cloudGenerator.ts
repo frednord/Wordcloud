@@ -49,6 +49,11 @@ export interface CloudItem {
   lines?: [string, string]
   /** The font the item is drawn in. Missing in older saves, which used Fredoka. */
   font?: FontId
+  /**
+   * The angle the item is drawn at, in radians: 0 is horizontal. Missing in
+   * older saves, which then get an angle when they are laid out again.
+   */
+  rotation?: number
 }
 
 export interface CloudSize {
@@ -57,11 +62,51 @@ export interface CloudSize {
 }
 
 /**
- * The oval in the reference PDFs is 45 % of an A4 landscape page wide and
- * 85 % high. At 300 DPI (3508 × 2480 px) that is about 1580 × 2108 px, so the
- * cloud is drawn at that size and scaled down for the preview.
+ * The reference PDFs hold a tall oval, but only because the picture is
+ * printed turned a quarter turn: turned upright, most text is horizontal and
+ * the oval is wider than high, 4 : 3. The cloud is drawn lying down, at
+ * 2108 × 1580 px, and redrawn larger for export (see EXPORT_SCALE).
  */
-export const CLOUD_SIZE: CloudSize = { width: 1580, height: 2108 }
+export const CLOUD_SIZE: CloudSize = { width: 2108, height: 1580 }
+
+/** The standing oval that clouds saved before the oval was turned were drawn in. */
+export const LEGACY_CLOUD_SIZE: CloudSize = { width: 1580, height: 2108 }
+
+/**
+ * Exports redraw the cloud this much larger, so it fills the height of an A4
+ * landscape page at 300 DPI without being scaled up.
+ */
+export const EXPORT_SCALE = 4 / 3
+
+/**
+ * How words are turned, measured in the three reference PDFs (turned
+ * upright): about 70 % lie horizontal, about 22 % are tilted between 15° and
+ * 50° either way, and about 8 % stand vertical.
+ */
+export const ROTATION = {
+  tilted: 0.22,
+  vertical: 0.08,
+  minTilt: (15 * Math.PI) / 180,
+  maxTilt: (50 * Math.PI) / 180,
+} as const
+
+/**
+ * Picks an angle for a word, in radians, with the shares in ROTATION. A word
+ * that would not fit across the oval at that angle is drawn horizontal.
+ * `length` is the word's estimated width in pixels.
+ */
+export function pickRotation(length: number, size: CloudSize, random: () => number = Math.random): number {
+  const roll = random()
+  const sign = random() < 0.5 ? -1 : 1
+  let angle = 0
+  if (roll < ROTATION.vertical) angle = sign * (Math.PI / 2)
+  else if (roll < ROTATION.vertical + ROTATION.tilted)
+    angle = sign * (ROTATION.minTilt + random() * (ROTATION.maxTilt - ROTATION.minTilt))
+  if (angle === 0) return 0
+  const fits =
+    Math.abs(length * Math.cos(angle)) <= size.width * 0.8 && Math.abs(length * Math.sin(angle)) <= size.height * 0.8
+  return fits ? angle : 0
+}
 
 /** Average glyph width as a share of the font size, for Fredoka. */
 const GLYPH_WIDTH_RATIO = 0.55
@@ -165,7 +210,8 @@ export function buildCloudItems(
   const wanted = Math.min(MAX_COPIES, Math.max(MIN_COPIES, Math.round(TARGET_ITEMS / kept.length)))
   const copies = Math.max(1, Math.min(wanted, Math.floor(MAX_ITEMS / kept.length)))
   const decay = Math.pow(SMALLEST_SHARE, 1 / Math.max(1, copies - 1))
-  const largest = size.width * 0.14
+  // The oval's short side sets the largest size, so lying or standing makes no difference.
+  const largest = Math.min(size.width, size.height) * 0.14
   const smallest = minFontSize(size)
   const pickFont = fontPicker(fonts)
   // Copies of one entry use different fonts, so size them for the widest.
@@ -215,6 +261,8 @@ export function buildCloudItems(
       item.size = Math.max(smallest, Math.min(item.size, Math.floor(maxFontSizeFor(item.text, size, width))))
     }
   }
+  // Two-line sentences always lie horizontal, so they read as one sentence.
+  for (const item of items) item.rotation = item.lines ? 0 : pickRotation(textLength(item), size)
 
   return items.sort((a, b) => b.size - a.size)
 }
@@ -304,6 +352,11 @@ export function ovalArea(size: CloudSize): number {
   return (Math.PI / 4) * size.width * size.height
 }
 
+/** Rough width of an item's text in pixels, from font size and text length. */
+export function textLength(item: Pick<CloudItem, 'text' | 'lines' | 'size' | 'font'>): number {
+  return widestLine(item).length * GLYPH_WIDTH_RATIO * widthOf(item) * item.size
+}
+
 /** Rough area the items cover, from font size and text length. */
 export function estimateArea(items: readonly CloudItem[]): number {
   return items.reduce((sum, item) => {
@@ -367,6 +420,13 @@ export interface CloudLayout {
   placements: Placement[]
   /** True when every item was laid out, so the slider can hide words in place. */
   full: boolean
+  /** The canvas the cloud was drawn on. Missing in older saves, which used LEGACY_CLOUD_SIZE. */
+  size?: CloudSize
+}
+
+/** The canvas size a layout was drawn on. */
+export function layoutSize(layout: Pick<CloudLayout, 'size'>): CloudSize {
+  return layout.size ?? LEGACY_CLOUD_SIZE
 }
 
 /** Which laid-out items to draw at a slider level. */
@@ -624,10 +684,13 @@ export async function renderCloud(
         clearCanvas: false,
         backgroundColor: PALETTE.background,
         gridSize: 8,
-        rotateRatio: 0.55,
-        rotationSteps: 3,
-        minRotation: -Math.PI / 2,
-        maxRotation: Math.PI / 2,
+        // Each item carries its own angle. Older saved items get one here.
+        rotation: (_word, _weight, extra) => {
+          const item = items[extra[0] as number]
+          return item.rotation ?? (item.lines ? 0 : pickRotation(textLength(item), CLOUD_SIZE))
+        },
+        // The search for a free spot spreads out in the oval's proportions.
+        ellipticity: CLOUD_SIZE.height / CLOUD_SIZE.width,
         shuffle: true,
         drawOutOfBound: false,
         wait: 0,
@@ -687,6 +750,7 @@ export function drawPlacements(
   height: number,
   placements: readonly Placement[],
   visible: ReadonlySet<number>,
+  scale = 1,
 ): void {
   ctx.save()
   ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -694,10 +758,30 @@ export function drawPlacements(
   ctx.textBaseline = 'middle'
   for (const p of placements) {
     if (!visible.has(p.index)) continue
-    ctx.setTransform(...p.transform)
+    const [a, b, c, d, e, f] = p.transform
+    ctx.setTransform(a * scale, b * scale, c * scale, d * scale, e * scale, f * scale)
     ctx.font = p.font
     ctx.fillStyle = p.color
     ctx.fillText(p.text, p.x, p.y)
   }
   ctx.restore()
+}
+
+/**
+ * Redraws a layout on a new canvas `scale` times larger, for export. The
+ * words are drawn again as text, so they stay sharp.
+ */
+export function drawLayoutCanvas(
+  layout: CloudLayout,
+  visible: ReadonlySet<number>,
+  scale: number = EXPORT_SCALE,
+): HTMLCanvasElement {
+  const size = layoutSize(layout)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(size.width * scale)
+  canvas.height = Math.round(size.height * scale)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas stöds inte i den här webbläsaren.')
+  drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visible, scale)
+  return canvas
 }

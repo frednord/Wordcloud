@@ -71,6 +71,25 @@ describe('project JSON', () => {
   })
 })
 
+describe('lying oval', () => {
+  it('keeps the canvas size and word angles of a saved cloud', () => {
+    const turned: SavedCloud = {
+      ...cloud,
+      allItems: cloud.allItems.map((i) => ({ ...i, rotation: 0.4 })),
+      layout: { ...cloud.layout, size: { width: 2108, height: 1580 } },
+    }
+    const project = createProject('Klass 3B', 'Glad', new Date('2026-12-11T10:00:00Z'), { cloud: turned })
+    expect(parseProject(serializeProject(project))?.cloud).toEqual(turned)
+  })
+
+  it('still opens files saved before the oval was turned', () => {
+    const project = createProject('Gammal', 'Glad', new Date('2026-12-10T10:00:00Z'), { cloud })
+    const parsed = parseProject(serializeProject(project))
+    expect(parsed?.cloud?.layout.size).toBeUndefined()
+    expect(parsed?.cloud?.allItems[0].rotation).toBeUndefined()
+  })
+})
+
 describe('autosave', () => {
   beforeEach(() => localStorage.clear())
 

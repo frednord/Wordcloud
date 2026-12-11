@@ -1,0 +1,30 @@
+diff --git a/node_modules/wordcloud/src/wordcloud2.js b/node_modules/wordcloud/src/wordcloud2.js
+index 9ed6be3..6893a08 100644
+--- a/node_modules/wordcloud/src/wordcloud2.js
++++ b/node_modules/wordcloud/src/wordcloud2.js
+@@ -226,6 +226,10 @@ if (!window.clearImmediate) {
+       shape: 'circle',
+       ellipticity: 0.65,
+ 
++      // Patched in: a function (word, weight, extraData) that returns the
++      // rotation of one word in radians, instead of picking it at random.
++      rotation: null,
++
+       classes: null,
+ 
+       hover: null,
+@@ -927,10 +931,12 @@ if (!window.clearImmediate) {
+         weight = item.weight
+         attributes = item.attributes
+       }
+-      var rotateDeg = getRotateDeg()
+-
+       var extraDataArray = getItemExtraData(item)
+ 
++      var rotateDeg = typeof settings.rotation === 'function'
++        ? settings.rotation(word, weight, extraDataArray)
++        : getRotateDeg()
++
+       // get info needed to put the text onto the canvas
+       var info = getTextInfo(word, weight, rotateDeg, extraDataArray)
+ 
