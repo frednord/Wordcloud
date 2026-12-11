@@ -33,7 +33,14 @@ import {
 } from './services/export'
 import { appendLine, removeLastLine } from './services/speech'
 import { VoiceInput } from './components/VoiceInput'
-import { createProject, downloadProject, loadLastProject, readProjectFile, saveLastProject } from './services/storage'
+import {
+  PROJECT_FILE_ACCEPT,
+  createProject,
+  downloadProject,
+  loadLastProject,
+  readProjectFile,
+  saveLastProject,
+} from './services/storage'
 
 type Status = 'idle' | 'rendering' | 'ready' | 'error'
 
@@ -58,6 +65,9 @@ const EXAMPLE = [
 
 const buttonBase =
   'inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-base font-semibold transition focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-navy disabled:cursor-not-allowed disabled:opacity-50'
+
+/** Rensa allt and Avbryt share this exact box, so Avbryt appears right under the pointer. */
+const resetSlot = 'h-14 w-36 px-4'
 
 export default function App() {
   const saved = useMemo(() => loadLastProject(), [])
@@ -426,12 +436,12 @@ export default function App() {
         </section>
 
         {/* Comes right after the text on a phone, and right under the preview on a computer. */}
-        <div className="flex flex-wrap items-center gap-3 lg:col-start-2 lg:row-start-2 lg:justify-center">
+        <div className="flex flex-wrap items-start gap-3 lg:col-start-2 lg:row-start-2 lg:grid lg:grid-cols-[1fr_auto_1fr]">
           <button
             type="button"
             onClick={handleGenerate}
             disabled={entries.length === 0 || rendering}
-            className={clsx(buttonBase, 'bg-navy px-7 py-3.5 text-lg text-white hover:bg-[#10407f]')}
+            className={clsx(buttonBase, 'h-14 bg-navy px-7 text-lg text-white hover:bg-[#10407f] lg:col-start-2')}
           >
             {rendering ? (
               <LoaderCircle aria-hidden className="size-5 animate-spin" />
@@ -440,36 +450,45 @@ export default function App() {
             )}
             Skapa ordmoln
           </button>
-          {confirmReset ? (
-            <div role="group" aria-label="Rensa allt?" className="flex flex-wrap items-center gap-2">
-              <span className="text-base font-medium">Rensa allt?</span>
+          {/* Avbryt takes Rensa allt's exact place, so a double click cancels; Ja, rensa needs the pointer moved. */}
+          <div
+            role={confirmReset ? 'group' : undefined}
+            aria-label={confirmReset ? 'Rensa allt?' : undefined}
+            className="flex flex-wrap items-center gap-x-2 lg:col-start-3"
+          >
+            {confirmReset ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  autoFocus
+                  className={clsx(buttonBase, resetSlot, 'text-navy hover:bg-sky/10')}
+                >
+                  Avbryt
+                </button>
+                <span className="flex min-h-14 flex-wrap items-center gap-2">
+                  <span className="text-base font-medium whitespace-nowrap">Rensa allt?</span>
+                  <button
+                    type="button"
+                    onClick={handleReset}
+                    className={clsx(buttonBase, 'bg-coral px-4 whitespace-nowrap text-slate-900 hover:brightness-95')}
+                  >
+                    Ja, rensa
+                  </button>
+                </span>
+              </>
+            ) : (
               <button
                 type="button"
-                onClick={handleReset}
-                autoFocus
-                className={clsx(buttonBase, 'bg-coral px-4 text-slate-900 hover:brightness-95')}
+                onClick={() => setConfirmReset(true)}
+                disabled={rendering}
+                className={clsx(buttonBase, resetSlot, 'text-navy hover:bg-sky/10')}
               >
-                Ja, rensa
+                <RotateCcw aria-hidden className="size-5" />
+                Rensa allt
               </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className={clsx(buttonBase, 'px-4 text-navy hover:bg-sky/10')}
-              >
-                Avbryt
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              disabled={rendering}
-              className={clsx(buttonBase, 'px-4 text-navy hover:bg-sky/10')}
-            >
-              <RotateCcw aria-hidden className="size-5" />
-              Rensa allt
-            </button>
-          )}
+            )}
+          </div>
         </div>
 
         <section aria-labelledby="preview-heading" className="flex flex-col items-center lg:col-start-2 lg:row-start-1">
@@ -724,7 +743,7 @@ export default function App() {
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="application/json,.json"
+                accept={PROJECT_FILE_ACCEPT}
                 className="hidden"
                 aria-label="Välj en sparad ordmolnsfil"
                 onChange={(e) => {

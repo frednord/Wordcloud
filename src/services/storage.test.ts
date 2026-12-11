@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const saveAs = vi.hoisted(() => vi.fn())
+vi.mock('file-saver', () => ({ saveAs }))
 import {
   STORAGE_KEY,
   createProject,
+  downloadProject,
   loadLastProject,
   parseProject,
   readProjectFile,
@@ -56,6 +60,16 @@ describe('project JSON', () => {
       cloud: { ...cloud, layout: { ...cloud.layout, placements: [{ x: 1 }] } },
     }
     expect(parseProject(JSON.stringify(broken))).toBeNull()
+  })
+
+  it('saves as a .ordmoln file that holds plain JSON', async () => {
+    const project = createProject('Maja i 3B', 'Glad', new Date(), { cloud })
+    await downloadProject(project)
+    const [blob, name] = saveAs.mock.lastCall as [Blob, string]
+    expect(name).toBe('Maja i 3B.ordmoln')
+    const text = await blob.text()
+    expect(JSON.parse(text)).toEqual(JSON.parse(serializeProject(project)))
+    expect(await readProjectFile(new File([text], name))).toEqual(parseProject(text))
   })
 
   it('reads a project file', async () => {

@@ -113,11 +113,18 @@ export function loadLastProject(storage: Storage = localStorage): Project | null
   }
 }
 
-/** Downloads the project as a JSON file named after the title. */
+/** The file extension of saved projects. The file itself is plain JSON. */
+export const PROJECT_EXTENSION = 'ordmoln'
+
+/** What the open-file dialog accepts: saved projects, and plain JSON. */
+export const PROJECT_FILE_ACCEPT = `.${PROJECT_EXTENSION},.json,application/json`
+
+/** Downloads the project as a .ordmoln file (JSON inside) named after the title. */
 export async function downloadProject(project: Project): Promise<void> {
   const { saveAs } = await import('file-saver')
-  const blob = new Blob([serializeProject(project)], { type: 'application/json' })
-  saveAs(blob, fileNameFor(project.title, 'json'))
+  // Not application/json: some browsers would then add .json to the name.
+  const blob = new Blob([serializeProject(project)], { type: 'application/octet-stream' })
+  saveAs(blob, fileNameFor(project.title, PROJECT_EXTENSION))
 }
 
 /** Reads a project file. Returns null when it is not a valid project. */

@@ -42,7 +42,13 @@ describe('App (simple mode)', () => {
     await user.click(screen.getByRole('checkbox', { name: /Lås placering/ }))
     await user.click(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' }))
 
+    // A double click opens the question and then lands on Avbryt, which takes Rensa allt's place.
+    await user.dblClick(screen.getByRole('button', { name: 'Rensa allt' }))
+    expect(screen.getByLabelText(/Titel/)).toHaveValue('Klass 3B')
+    expect(screen.getByRole('button', { name: 'Rensa allt' })).toBeInTheDocument()
+
     await user.click(screen.getByRole('button', { name: 'Rensa allt' }))
+    expect(screen.getByRole('button', { name: 'Avbryt' })).toHaveFocus()
     await user.click(screen.getByRole('button', { name: 'Avbryt' }))
     expect(screen.getByLabelText(/Titel/)).toHaveValue('Klass 3B')
 
