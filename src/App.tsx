@@ -438,7 +438,7 @@ export default function App() {
             ) : (
               <Sparkles aria-hidden className="size-5" />
             )}
-            {status === 'ready' ? 'Skapa nytt ordmoln' : 'Skapa ordmoln'}
+            Skapa ordmoln
           </button>
           {confirmReset ? (
             <div role="group" aria-label="Rensa allt?" className="flex flex-wrap items-center gap-2">
