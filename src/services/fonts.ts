@@ -10,8 +10,6 @@ export interface FontOption {
   id: FontId
   /** The CSS font family name. */
   family: string
-  /** Short name for the picker. */
-  label: string
   /** The weight the cloud uses. */
   weight: number
   kind: FontKind
@@ -43,7 +41,6 @@ export const FONTS: readonly FontOption[] = [
   {
     id: 'quicksand',
     family: 'Quicksand',
-    label: 'Quicksand',
     weight: 500,
     kind: 'sans',
     description: 'Rundad, tunn',
@@ -52,18 +49,16 @@ export const FONTS: readonly FontOption[] = [
   {
     id: 'pacifico',
     family: 'Pacifico',
-    label: 'Pacifico',
     weight: 400,
     kind: 'script',
     description: 'Skrivstil',
     width: 0.97,
   },
-  { id: 'fredoka', family: 'Fredoka', label: 'Fredoka', weight: 500, kind: 'sans', description: 'Rundad', width: 1 },
-  { id: 'nunito', family: 'Nunito', label: 'Nunito', weight: 600, kind: 'sans', description: 'Mjuk', width: 1.03 },
+  { id: 'fredoka', family: 'Fredoka', weight: 500, kind: 'sans', description: 'Rundad', width: 1 },
+  { id: 'nunito', family: 'Nunito', weight: 600, kind: 'sans', description: 'Mjuk', width: 1.03 },
   {
     id: 'open-sans',
     family: 'Open Sans',
-    label: 'Open Sans',
     weight: 500,
     kind: 'sans',
     description: 'Neutral',
@@ -72,17 +67,15 @@ export const FONTS: readonly FontOption[] = [
   {
     id: 'montserrat',
     family: 'Montserrat',
-    label: 'Montserrat',
     weight: 600,
     kind: 'sans',
     description: 'Kraftig',
     width: 1.15,
   },
-  { id: 'oswald', family: 'Oswald', label: 'Oswald', weight: 500, kind: 'sans', description: 'Smal', width: 0.85 },
+  { id: 'oswald', family: 'Oswald', weight: 500, kind: 'sans', description: 'Smal', width: 0.85 },
   {
     id: 'playfair-display',
     family: 'Playfair Display',
-    label: 'Playfair',
     weight: 700,
     kind: 'serif',
     description: 'Elegant',
@@ -91,7 +84,6 @@ export const FONTS: readonly FontOption[] = [
   {
     id: 'courgette',
     family: 'Courgette',
-    label: 'Courgette',
     weight: 400,
     kind: 'script',
     description: 'Lugn skrivstil',
@@ -100,7 +92,6 @@ export const FONTS: readonly FontOption[] = [
   {
     id: 'caveat',
     family: 'Caveat',
-    label: 'Caveat',
     weight: 700,
     kind: 'script',
     description: 'Handskrift',

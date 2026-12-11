@@ -8,9 +8,6 @@ interface FontPickerProps {
   disabled?: boolean
 }
 
-/** Sample text shown in each font, with Swedish letters. */
-const SAMPLE = 'Glad Åsa'
-
 /**
  * A small box of fonts, each shown in its own typeface. Clicking a font adds
  * or removes it; at least one stays chosen.
@@ -43,7 +40,7 @@ export function FontPicker({ selected, onChange, disabled = false }: FontPickerP
           </button>
         )}
       </div>
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2">
         {FONTS.map((font) => {
           const checked = selected.includes(font.id)
           const last = checked && selected.length === 1
@@ -58,7 +55,7 @@ export function FontPicker({ selected, onChange, disabled = false }: FontPickerP
               title={last ? 'Minst ett typsnitt måste vara valt' : undefined}
               onClick={() => toggle(font.id)}
               className={clsx(
-                'relative flex min-w-0 flex-col items-center rounded-xl border-2 px-0.5 pt-5 pb-1.5 transition focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-navy disabled:cursor-not-allowed disabled:opacity-60',
+                'relative flex min-h-14 min-w-0 items-center justify-center rounded-xl border-2 px-7 py-2 transition focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-navy disabled:cursor-not-allowed disabled:opacity-60',
                 checked ? 'border-navy bg-[#eef3fc]' : 'border-slate-200 bg-white hover:border-sky',
               )}
             >
@@ -73,18 +70,15 @@ export function FontPicker({ selected, onChange, disabled = false }: FontPickerP
               </span>
               <span
                 aria-hidden
-                className="flex h-8 max-w-full items-center overflow-hidden leading-none whitespace-nowrap text-slate-900"
-                // Wide fonts get a little smaller so the sample fits the tile.
+                className="text-center leading-tight text-slate-900"
+                // Narrow fonts get a little larger and wide ones smaller, so the names look alike in size.
                 style={{
                   fontFamily: cssFamily(font.id),
                   fontWeight: font.weight,
-                  fontSize: `${1.125 / Math.max(1, font.width)}rem`,
+                  fontSize: `${Math.min(1.35, 1.125 / font.width)}rem`,
                 }}
               >
-                {SAMPLE}
-              </span>
-              <span aria-hidden className="mt-0.5 max-w-full truncate text-sm text-slate-600">
-                {font.label}
+                {font.family}
               </span>
             </button>
           )
