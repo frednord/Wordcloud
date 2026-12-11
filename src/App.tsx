@@ -5,7 +5,9 @@ import { parseInput } from './services/parser'
 import {
   CLOUD_SIZE,
   buildCloudItems,
+  drawLayoutCanvas,
   drawPlacements,
+  layoutSize,
   itemsForLevel,
   renderCloud,
   visibleIndices,
@@ -64,6 +66,10 @@ export default function App() {
   const [cloudItems, setCloudItems] = useState<CloudItem[]>([])
   const [fileError, setFileError] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  // A reopened older save keeps the standing oval it was drawn in. Only the
+  // CSS follows this: the canvas's own size is set where it is drawn, since
+  // changing it from React would wipe the drawing.
+  const [canvasSize, setCanvasSize] = useState(CLOUD_SIZE)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const layoutRef = useRef<CloudLayout | null>(null)
   const busyRef = useRef(false)
@@ -109,6 +115,7 @@ export default function App() {
     const canvas = canvasRef.current
     if (!canvas || items.length === 0) return
     busyRef.current = true
+    setCanvasSize(CLOUD_SIZE)
     setStatus('rendering')
     setProgress(0)
     try {
@@ -116,11 +123,11 @@ export default function App() {
       for (;;) {
         if (locked) {
           const placements = await renderCloud(canvas, items, { onProgress: setProgress })
-          layoutRef.current = { items, placements, full: true }
+          layoutRef.current = { items, placements, full: true, size: CLOUD_SIZE }
         } else {
           const kept = itemsForLevel(items, level)
           const placements = await renderCloud(canvas, kept, { onProgress: setProgress })
-          layoutRef.current = { items: kept, placements, full: false }
+          layoutRef.current = { items: kept, placements, full: false, size: CLOUD_SIZE }
         }
         // The slider may have moved while the words were being placed.
         const wanted = wantedRef.current
@@ -243,8 +250,10 @@ export default function App() {
     const layout = project.cloud.layout
     // The words are drawn straight from the file, so their fonts must be ready first.
     await Promise.all([loadFonts(project.cloud.allItems), loadFontFiles(fontsInPlacements(layout.placements))])
-    canvas.width = CLOUD_SIZE.width
-    canvas.height = CLOUD_SIZE.height
+    const size = layoutSize(layout)
+    canvas.width = size.width
+    canvas.height = size.height
+    setCanvasSize(size)
     layoutRef.current = layout
     setCloudItems(project.cloud.allItems)
     drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visibleInLayout(layout, level))
@@ -252,10 +261,12 @@ export default function App() {
   }
 
   async function handleExport(kind: 'pdf' | 'png') {
-    const canvas = canvasRef.current
-    if (!canvas || status !== 'ready') return
+    const layout = layoutRef.current
+    if (!layout || status !== 'ready') return
     setExporting(kind)
     try {
+      // Drawn again larger, so the page gets sharp text at 300 DPI.
+      const canvas = drawLayoutCanvas(layout, visibleInLayout(layout, sizeFilter))
       await (kind === 'pdf' ? exportPdf(canvas, title) : exportPng(canvas, title))
     } finally {
       setExporting(null)
@@ -358,7 +369,7 @@ export default function App() {
                 status === 'ready' ? `Ordmoln med ${entries.map((e) => e.text).join(', ')}` : 'Inget ordmoln ännu'
               }
               className={clsx('h-auto max-h-[70vh] w-auto max-w-full', status === 'idle' && 'invisible')}
-              style={{ aspectRatio: `${CLOUD_SIZE.width} / ${CLOUD_SIZE.height}` }}
+              style={{ aspectRatio: `${canvasSize.width} / ${canvasSize.height}` }}
             />
             {status === 'idle' && (
               <p className="absolute inset-0 flex items-center justify-center px-10 text-center text-lg text-slate-600">

@@ -22,6 +22,10 @@ import {
   maxFontSizeFor,
   minFontSize,
   paintOval,
+  LEGACY_CLOUD_SIZE,
+  ROTATION,
+  layoutSize,
+  pickRotation,
 } from './cloudGenerator'
 
 describe('buildCloudItems', () => {
@@ -322,5 +326,72 @@ describe('insideOval', () => {
   it('accepts a box in the middle and rejects one in a corner', () => {
     expect(insideOval({ x: 40, y: 80, width: 20, height: 40 }, 100, 200)).toBe(true)
     expect(insideOval({ x: 0, y: 0, width: 20, height: 20 }, 100, 200)).toBe(false)
+  })
+})
+
+describe('lying oval and tilted words', () => {
+  it('draws the oval wider than high, 4 : 3 like the references turned upright', () => {
+    expect(CLOUD_SIZE.width / CLOUD_SIZE.height).toBeCloseTo(4 / 3, 1)
+  })
+
+  it('reads older layouts without a size as the standing oval', () => {
+    expect(layoutSize({})).toEqual(LEGACY_CLOUD_SIZE)
+    expect(layoutSize({ size: CLOUD_SIZE })).toEqual(CLOUD_SIZE)
+  })
+
+  it('turns about as many words, and by about as much, as the references', () => {
+    let seed = 1
+    const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+    const angles = Array.from({ length: 5000 }, () => pickRotation(200, CLOUD_SIZE, random))
+    const share = (test: (a: number) => boolean) => angles.filter(test).length / angles.length
+    expect(share((a) => a === 0)).toBeCloseTo(1 - ROTATION.tilted - ROTATION.vertical, 1)
+    expect(share((a) => Math.abs(a) === Math.PI / 2)).toBeCloseTo(ROTATION.vertical, 1)
+    const tilted = angles.filter((a) => a !== 0 && Math.abs(a) !== Math.PI / 2)
+    expect(tilted.length / angles.length).toBeCloseTo(ROTATION.tilted, 1)
+    for (const a of tilted) {
+      expect(Math.abs(a)).toBeGreaterThanOrEqual(ROTATION.minTilt)
+      expect(Math.abs(a)).toBeLessThanOrEqual(ROTATION.maxTilt)
+    }
+    // Both directions.
+    expect(tilted.some((a) => a > 0) && tilted.some((a) => a < 0)).toBe(true)
+  })
+
+  it('keeps a word horizontal when it would not fit across the oval turned', () => {
+    // Too tall to stand: always horizontal, whatever the dice say.
+    expect(pickRotation(CLOUD_SIZE.height, CLOUD_SIZE, () => 0)).toBe(0)
+  })
+
+  it('gives every item an angle and keeps two-line sentences horizontal', () => {
+    const items = buildCloudItems([
+      { text: 'Du är en väldigt snäll och omtänksam vän', count: 3 },
+      { text: 'Glad', count: 1 },
+    ])
+    for (const item of items) expect(typeof item.rotation).toBe('number')
+    for (const item of items.filter((i) => i.lines)) expect(item.rotation).toBe(0)
+  })
+
+  it('scales placements when redrawing larger for export', () => {
+    const transforms: number[][] = []
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      setTransform: (...m: number[]) => transforms.push(m),
+      fillRect: () => {},
+      beginPath: () => {},
+      ellipse: () => {},
+      fill: () => {},
+      fillText: () => {},
+    } as unknown as CanvasRenderingContext2D
+    const placement: Placement = {
+      index: 0,
+      text: 'Glad',
+      transform: [0, 1, -1, 0, 100, 50],
+      font: '500 40px sans-serif',
+      color: PALETTE.navy,
+      x: 0,
+      y: 0,
+    }
+    drawPlacements(ctx, 200, 100, [placement], new Set([0]), 2)
+    expect(transforms.at(-1)).toEqual([0, 2, -2, 0, 200, 100])
   })
 })

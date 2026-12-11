@@ -12,6 +12,7 @@ const itemSchema = z.object({
   entry: z.number().int().nonnegative(),
   lines: z.tuple([z.string(), z.string()]).optional(),
   font: z.enum(FONT_IDS).optional(),
+  rotation: z.number().optional(),
 })
 
 const placementSchema = z.object({
@@ -32,6 +33,8 @@ export const cloudSchema = z.object({
     items: z.array(itemSchema),
     placements: z.array(placementSchema),
     full: z.boolean(),
+    /** The canvas size. Missing in older saves, which were drawn in a standing oval. */
+    size: z.object({ width: z.number().positive(), height: z.number().positive() }).optional(),
   }),
 })
 
