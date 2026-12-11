@@ -57,6 +57,8 @@ export default function App() {
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null)
   const [sizeFilter, setSizeFilter] = useState(saved?.sizeFilter ?? 0)
   const [lockLayout, setLockLayout] = useState(saved?.lockLayout ?? true)
+  // What is typed in the value box, while it is not a whole number from 0 to 100.
+  const [sizeFilterDraft, setSizeFilterDraft] = useState<string | null>(null)
   const [splitLines, setSplitLines] = useState(saved?.splitLines ?? true)
   const [fonts, setFonts] = useState<FontId[]>(() => normalizeFonts(saved?.fonts))
   const fontsRef = useRef(fonts)
@@ -395,9 +397,33 @@ export default function App() {
           </div>
 
           <div className="flex w-full max-w-md flex-col gap-2">
-            <label htmlFor="size-filter" className="text-lg font-medium">
-              Visa ord
-            </label>
+            <div className="flex items-center justify-between gap-4">
+              <label htmlFor="size-filter" className="text-lg font-medium">
+                Visa ord
+              </label>
+              <label className="flex items-center gap-2 text-base text-slate-600">
+                Värde
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={sizeFilterDraft ?? String(Math.round(sizeFilter * 100))}
+                  onChange={(e) => {
+                    const raw = e.target.value
+                    setSizeFilterDraft(raw)
+                    const value = Number(raw)
+                    if (raw !== '' && Number.isInteger(value) && value >= 0 && value <= 100) {
+                      handleSizeFilter(value / 100)
+                    }
+                  }}
+                  onBlur={() => setSizeFilterDraft(null)}
+                  aria-label="Visa ord, värde från 0 till 100"
+                  className="w-20 rounded-xl border-2 border-slate-200 bg-white px-2 py-1 text-center text-lg font-medium text-slate-800 tabular-nums outline-none focus:border-sky"
+                />
+              </label>
+            </div>
             <input
               id="size-filter"
               type="range"
@@ -405,13 +431,15 @@ export default function App() {
               max={100}
               step={1}
               value={Math.round(sizeFilter * 100)}
-              onChange={(e) => handleSizeFilter(Number(e.target.value) / 100)}
-              disabled={cloudItems.length === 0}
+              onChange={(e) => {
+                setSizeFilterDraft(null)
+                handleSizeFilter(Number(e.target.value) / 100)
+              }}
               aria-describedby="size-filter-ends"
               aria-valuetext={
                 cloudItems.length > 0 ? `Visar ${shownCount} av ${cloudItems.length} ord` : 'Visar alla ord'
               }
-              className="h-2 w-full cursor-pointer accent-navy disabled:cursor-not-allowed disabled:opacity-50"
+              className="h-2 w-full cursor-pointer accent-navy"
             />
             <div id="size-filter-ends" className="flex justify-between text-base text-slate-600">
               <span>Alla</span>
