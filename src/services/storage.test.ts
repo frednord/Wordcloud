@@ -119,10 +119,10 @@ describe('autosave', () => {
     expect(loadLastProject(broken)).toBeNull()
   })
 
-  it('keeps the slider settings and still reads older saves without them', () => {
-    const project = createProject('a', 'b', new Date(), { sizeFilter: 0.4, lockLayout: false, splitLines: false })
+  it('keeps the slider settings and still reads saves without them', () => {
+    const project = createProject('a', 'b', new Date(), { showWords: 60, lockLayout: false, splitLines: false })
     expect(parseProject(serializeProject(project))).toMatchObject({
-      sizeFilter: 0.4,
+      showWords: 60,
       lockLayout: false,
       splitLines: false,
     })
@@ -131,7 +131,8 @@ describe('autosave', () => {
     expect(parseProject(serializeProject({ ...withFonts, fonts: [] }))).toBeNull()
     const old = { version: 1, mode: 'simple', title: 'a', text: 'b', updatedAt: '2026-12-10T00:00:00Z' }
     expect(parseProject(JSON.stringify(old))).toEqual(old)
-    expect(parseProject(JSON.stringify({ ...old, sizeFilter: 2 }))).toBeNull()
+    expect(parseProject(JSON.stringify({ ...old, showWords: 101 }))).toBeNull()
+    expect(parseProject(JSON.stringify({ ...old, showWords: 0.5 }))).toBeNull()
   })
 
   it('keeps the PDF size', () => {

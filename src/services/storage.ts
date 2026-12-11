@@ -46,8 +46,8 @@ export const projectSchema = z.object({
   mode: z.enum(['simple', 'advanced']),
   title: z.string(),
   text: z.string(),
-  /** Slider level, 0 shows every word and 1 only the largest. Missing in older saves. */
-  sizeFilter: z.number().min(0).max(1).optional(),
+  /** The "Visa ord" value as shown: 100 shows every word, 0 only the largest. */
+  showWords: z.number().int().min(0).max(100).optional(),
   /** Whether the slider hides words in place instead of laying the cloud out again. */
   lockLayout: z.boolean().optional(),
   /** Whether long sentences may be split over two lines. Missing in older saves. */
@@ -65,7 +65,7 @@ export type Project = z.infer<typeof projectSchema>
 export type ApplicationMode = Project['mode']
 
 export interface ProjectSettings {
-  sizeFilter?: number
+  showWords?: number
   lockLayout?: boolean
   splitLines?: boolean
   fonts?: FontId[]

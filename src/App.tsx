@@ -66,7 +66,7 @@ export default function App() {
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null)
-  const [sizeFilter, setSizeFilter] = useState(saved?.sizeFilter ?? 0)
+  const [sizeFilter, setSizeFilter] = useState(levelFor(saved?.showWords ?? 100))
   const [lockLayout, setLockLayout] = useState(saved?.lockLayout ?? true)
   // What is typed in the value box, while it is not a whole number from 0 to 100.
   const [sizeFilterDraft, setSizeFilterDraft] = useState<string | null>(null)
@@ -102,7 +102,13 @@ export default function App() {
     const id = window.setTimeout(
       () =>
         saveLastProject(
-          createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, fonts, pdfScale }),
+          createProject(title, text, new Date(), {
+            showWords: shownValue(sizeFilter),
+            lockLayout,
+            splitLines,
+            fonts,
+            pdfScale,
+          }),
         ),
       400,
     )
@@ -244,7 +250,7 @@ export default function App() {
     const cloud = status === 'ready' && layout ? { allItems: cloudItems, layout } : undefined
     await downloadProject(
       createProject(title, text, new Date(), {
-        sizeFilter,
+        showWords: shownValue(sizeFilter),
         lockLayout,
         splitLines,
         fonts,
@@ -261,7 +267,7 @@ export default function App() {
     if (!project || busyRef.current) return
     window.clearTimeout(relayoutTimer.current)
     window.clearTimeout(fontTimer.current)
-    const level = project.sizeFilter ?? 0
+    const level = levelFor(project.showWords ?? 100)
     const savedFonts = normalizeFonts(project.fonts)
     setFonts(savedFonts)
     fontsRef.current = savedFonts
