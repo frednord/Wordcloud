@@ -20,7 +20,7 @@ describe('App (simple mode)', () => {
     render(<App />)
     const slider = screen.getByRole('slider', { name: 'Visa ord' })
     expect(slider).toHaveValue('0')
-    expect(slider).toBeDisabled()
+    expect(screen.getByRole('spinbutton', { name: /Visa ord, värde/ })).toHaveValue(0)
     expect(screen.getByRole('checkbox', { name: /Lås placering/ })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' })).toBeChecked()
   })
@@ -41,6 +41,21 @@ describe('App (simple mode)', () => {
     render(<App />)
     expect(screen.getByLabelText(/Titel/)).toHaveValue('Sparad')
     expect(screen.getByLabelText('Ord och meningar')).toHaveValue('Glad')
+  })
+
+  it('shows the slider value and lets you type one', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const box = screen.getByRole('spinbutton', { name: /Visa ord, värde/ })
+    await user.clear(box)
+    await user.type(box, '45')
+    expect(screen.getByRole('slider', { name: 'Visa ord' })).toHaveValue('45')
+    await user.clear(box)
+    await user.type(box, '300')
+    await user.tab()
+    // 300 is out of range, so the last valid value (30) stays.
+    expect(box).toHaveValue(30)
+    expect(screen.getByRole('slider', { name: 'Visa ord' })).toHaveValue('30')
   })
 
   it('has no example text in the title field', () => {
