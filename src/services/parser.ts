@@ -47,3 +47,15 @@ export function parseInput(input: string): WordEntry[] {
   // Array.prototype.sort is stable, so ties keep their input order.
   return [...byKey.values()].sort((a, b) => b.count - a.count)
 }
+
+/**
+ * Describes how many distinct and how many entries in total were typed,
+ * with Swedish singular/plural, e.g. "3 unika rader av totalt 5 rader".
+ */
+export function describeLineCount(entries: readonly WordEntry[]): string {
+  const unique = entries.length
+  const total = entries.reduce((sum, entry) => sum + entry.count, 0)
+  const uniquePart = unique === 1 ? '1 unik rad' : `${unique} unika rader`
+  const totalPart = total === 1 ? '1 rad' : `${total} rader`
+  return `${uniquePart} av totalt ${totalPart}`
+}

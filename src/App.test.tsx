@@ -25,12 +25,12 @@ describe('App (simple mode)', () => {
     expect(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' })).toBeChecked()
   })
 
-  it('enables the create button once there is text, and counts distinct lines', async () => {
+  it('enables the create button once there is text, and counts unique and total lines', async () => {
     const user = userEvent.setup()
     render(<App />)
     await user.click(screen.getByRole('button', { name: 'Visa ett exempel' }))
     expect(screen.getByRole('button', { name: 'Skapa ordmoln' })).toBeEnabled()
-    expect(screen.getByText(/8 olika rader/)).toBeInTheDocument()
+    expect(screen.getByText(/8 unika rader av totalt 11 rader/)).toBeInTheDocument()
   })
 
   it('restores the last project from autosave', () => {

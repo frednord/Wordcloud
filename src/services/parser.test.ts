@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseInput, splitEntries } from './parser'
+import { describeLineCount, parseInput, splitEntries } from './parser'
 
 describe('splitEntries', () => {
   it('keeps each line as one entry, including whole sentences', () => {
@@ -65,5 +65,19 @@ describe('parseInput', () => {
     expect(performance.now() - start).toBeLessThan(200)
     expect(result).toHaveLength(1200)
     expect(result[0].count).toBe(5)
+  })
+})
+
+describe('describeLineCount', () => {
+  it('uses singular for one unique line and one line in total', () => {
+    expect(describeLineCount(parseInput('Glad'))).toBe('1 unik rad av totalt 1 rad')
+  })
+
+  it('uses singular for one unique line among several', () => {
+    expect(describeLineCount(parseInput('Glad\nglad'))).toBe('1 unik rad av totalt 2 rader')
+  })
+
+  it('uses plural for several unique lines', () => {
+    expect(describeLineCount(parseInput('Glad\nRolig\nglad\nSnäll\nRolig'))).toBe('3 unika rader av totalt 5 rader')
   })
 })
