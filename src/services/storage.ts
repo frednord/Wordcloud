@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { FONT_IDS, type FontId } from './fonts'
+import { fileNameFor } from './export'
 
 export const STORAGE_KEY = 'wordcloud-last-project'
 
@@ -53,6 +54,8 @@ export const projectSchema = z.object({
   splitLines: z.boolean().optional(),
   /** The chosen fonts. Missing in older saves, which then get the default fonts. */
   fonts: z.array(z.enum(FONT_IDS)).min(1).optional(),
+  /** How large the cloud is on the A4 PDF page; 1 is the default size. Missing in older saves. */
+  pdfScale: z.number().positive().optional(),
   /** The finished cloud, in saved files. Without it the cloud is made again from the text. */
   cloud: cloudSchema.optional(),
   updatedAt: z.string(),
@@ -66,6 +69,7 @@ export interface ProjectSettings {
   lockLayout?: boolean
   splitLines?: boolean
   fonts?: FontId[]
+  pdfScale?: number
   cloud?: SavedCloud
 }
 
@@ -112,7 +116,6 @@ export function loadLastProject(storage: Storage = localStorage): Project | null
 /** Downloads the project as a JSON file named after the title. */
 export async function downloadProject(project: Project): Promise<void> {
   const { saveAs } = await import('file-saver')
-  const { fileNameFor } = await import('./export')
   const blob = new Blob([serializeProject(project)], { type: 'application/json' })
   saveAs(blob, fileNameFor(project.title, 'json'))
 }

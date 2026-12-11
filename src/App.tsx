@@ -4,6 +4,7 @@ import { clsx } from 'clsx'
 import { describeLineCount, parseInput } from './services/parser'
 import {
   CLOUD_SIZE,
+  EXPORT_SCALE,
   buildCloudItems,
   drawLayoutCanvas,
   drawPlacements,
@@ -19,7 +20,16 @@ import {
 } from './services/cloudGenerator'
 import { loadFontFiles, normalizeFonts, type FontId } from './services/fonts'
 import { FontPicker } from './components/FontPicker'
-import { exportPdf, exportPng } from './services/export'
+import {
+  A4_LANDSCAPE_MM,
+  PAGE_SCALE_DEFAULT,
+  PAGE_SCALE_MAX,
+  PAGE_SCALE_MIN,
+  clampPageScale,
+  exportPdf,
+  exportPng,
+  layoutPage,
+} from './services/export'
 import { appendLine, removeLastLine } from './services/speech'
 import { VoiceInput } from './components/VoiceInput'
 import { createProject, downloadProject, loadLastProject, readProjectFile, saveLastProject } from './services/storage'
@@ -61,6 +71,10 @@ export default function App() {
   const [sizeFilterDraft, setSizeFilterDraft] = useState<string | null>(null)
   const [splitLines, setSplitLines] = useState(saved?.splitLines ?? true)
   const [fonts, setFonts] = useState<FontId[]>(() => normalizeFonts(saved?.fonts))
+  // How large the cloud is on the A4 PDF page; 1 is the default size.
+  const [pdfScale, setPdfScale] = useState(() => clampPageScale(saved?.pdfScale ?? PAGE_SCALE_DEFAULT))
+  // What is typed in the PDF size box, while it is not a whole number in range.
+  const [pdfScaleDraft, setPdfScaleDraft] = useState<string | null>(null)
   const fontsRef = useRef(fonts)
   const fontTimer = useRef<number | undefined>(undefined)
   // The entries the cloud on screen was made from.
@@ -85,11 +99,20 @@ export default function App() {
   // Autosave the latest project, a moment after typing stops.
   useEffect(() => {
     const id = window.setTimeout(
-      () => saveLastProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, fonts })),
+      () =>
+        saveLastProject(
+          createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, fonts, pdfScale }),
+        ),
       400,
     )
     return () => window.clearTimeout(id)
-  }, [title, text, sizeFilter, lockLayout, splitLines, fonts])
+  }, [title, text, sizeFilter, lockLayout, splitLines, fonts, pdfScale])
+
+  // The cloud's place on the A4 page, for the small page sketch and the size in cm.
+  const pdfLayout = useMemo(
+    () => layoutPage(canvasSize.width, canvasSize.height, A4_LANDSCAPE_MM, title.trim().length > 0, pdfScale),
+    [canvasSize, title, pdfScale],
+  )
 
   useEffect(
     () => () => {
@@ -218,7 +241,16 @@ export default function App() {
   async function handleSaveFile() {
     const layout = layoutRef.current
     const cloud = status === 'ready' && layout ? { allItems: cloudItems, layout } : undefined
-    await downloadProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, fonts, cloud }))
+    await downloadProject(
+      createProject(title, text, new Date(), {
+        sizeFilter,
+        lockLayout,
+        splitLines,
+        fonts,
+        pdfScale,
+        cloud,
+      }),
+    )
   }
 
   /** Opens a saved file and draws its cloud exactly as it was saved. */
@@ -238,6 +270,8 @@ export default function App() {
     setSizeFilter(level)
     setLockLayout(locked)
     setSplitLines(project.splitLines ?? true)
+    setPdfScale(clampPageScale(project.pdfScale ?? PAGE_SCALE_DEFAULT))
+    setPdfScaleDraft(null)
     wantedRef.current = { level, locked }
     sourceRef.current = parseInput(project.text)
 
@@ -267,15 +301,20 @@ export default function App() {
     if (!layout || status !== 'ready') return
     setExporting(kind)
     try {
-      // Drawn again larger, so the page gets sharp text at 300 DPI.
-      const canvas = drawLayoutCanvas(layout, visibleInLayout(layout, sizeFilter))
-      await (kind === 'pdf' ? exportPdf(canvas, title) : exportPng(canvas, title))
+      // Drawn again larger, so the page gets sharp text at 300 DPI, also when the cloud is enlarged.
+      const scale = kind === 'pdf' ? EXPORT_SCALE * Math.max(1, pdfScale) : EXPORT_SCALE
+      const canvas = drawLayoutCanvas(layout, visibleInLayout(layout, sizeFilter), scale)
+      await (kind === 'pdf' ? exportPdf(canvas, title, pdfScale) : exportPng(canvas, title))
     } finally {
       setExporting(null)
     }
   }
 
   const rendering = status === 'rendering'
+  const pdfPercent = Math.round(pdfScale * 100)
+  const cm = (mm: number) => (mm / 10).toLocaleString('sv-SE', { maximumFractionDigits: 1 })
+  const pdfSizeText = `ca ${cm(pdfLayout.cloud.width)} × ${cm(pdfLayout.cloud.height)} cm`
+  const pct = (part: number, whole: number) => `${(part / whole) * 100}%`
   const canExport = status === 'ready' && exporting === null
 
   return (
@@ -465,6 +504,94 @@ export default function App() {
               />
               Dela långa meningar på två rader
             </label>
+          </div>
+
+          <div className="flex w-full max-w-md items-center gap-4">
+            <div
+              aria-hidden
+              className="relative w-24 shrink-0 rounded-sm bg-white shadow ring-1 ring-slate-300"
+              style={{ aspectRatio: `${A4_LANDSCAPE_MM.width} / ${A4_LANDSCAPE_MM.height}` }}
+            >
+              {pdfLayout.title && (
+                <div
+                  className="absolute rounded-full bg-navy/60"
+                  style={{
+                    left: pct(A4_LANDSCAPE_MM.width * 0.35, A4_LANDSCAPE_MM.width),
+                    width: pct(A4_LANDSCAPE_MM.width * 0.3, A4_LANDSCAPE_MM.width),
+                    top: pct(pdfLayout.title.y + pdfLayout.title.height * 0.3, A4_LANDSCAPE_MM.height),
+                    height: pct(pdfLayout.title.height * 0.4, A4_LANDSCAPE_MM.height),
+                  }}
+                />
+              )}
+              <div
+                className="absolute rounded-[50%] bg-sky/40 ring-1 ring-sky"
+                style={{
+                  left: pct(pdfLayout.cloud.x, A4_LANDSCAPE_MM.width),
+                  top: pct(pdfLayout.cloud.y, A4_LANDSCAPE_MM.height),
+                  width: pct(pdfLayout.cloud.width, A4_LANDSCAPE_MM.width),
+                  height: pct(pdfLayout.cloud.height, A4_LANDSCAPE_MM.height),
+                }}
+              />
+            </div>
+            <div className="flex min-w-0 flex-1 flex-col gap-1">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="pdf-scale" className="text-lg font-medium">
+                  Storlek i PDF
+                </label>
+                <label className="flex items-center gap-1 text-base text-slate-600">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={Math.round(PAGE_SCALE_MIN * 100)}
+                    max={Math.round(PAGE_SCALE_MAX * 100)}
+                    step={1}
+                    value={pdfScaleDraft ?? String(pdfPercent)}
+                    onChange={(e) => {
+                      const raw = e.target.value
+                      setPdfScaleDraft(raw)
+                      const value = Number(raw)
+                      if (raw !== '' && Number.isInteger(value) && value / 100 === clampPageScale(value / 100)) {
+                        setPdfScale(value / 100)
+                      }
+                    }}
+                    onBlur={() => setPdfScaleDraft(null)}
+                    aria-label={`Storlek i PDF i procent, från ${Math.round(PAGE_SCALE_MIN * 100)} till ${Math.round(PAGE_SCALE_MAX * 100)}`}
+                    className="w-16 rounded-xl border-2 border-slate-200 bg-white px-1 py-1 text-center text-lg font-medium text-slate-800 tabular-nums outline-none focus:border-sky"
+                  />
+                  %
+                </label>
+              </div>
+              <input
+                id="pdf-scale"
+                type="range"
+                min={Math.round(PAGE_SCALE_MIN * 100)}
+                max={Math.round(PAGE_SCALE_MAX * 100)}
+                step={1}
+                value={pdfPercent}
+                onChange={(e) => {
+                  setPdfScaleDraft(null)
+                  setPdfScale(Number(e.target.value) / 100)
+                }}
+                aria-describedby="pdf-scale-size"
+                aria-valuetext={`${pdfPercent} %, ${pdfSizeText}`}
+                className="h-2 w-full cursor-pointer accent-navy"
+              />
+              <p id="pdf-scale-size" className="flex flex-wrap justify-between gap-x-3 text-base text-slate-600">
+                <span>Ordmolnet blir {pdfSizeText} på A4-sidan</span>
+                {pdfPercent !== Math.round(PAGE_SCALE_DEFAULT * 100) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPdfScaleDraft(null)
+                      setPdfScale(PAGE_SCALE_DEFAULT)
+                    }}
+                    className="rounded font-medium text-navy underline underline-offset-4 hover:text-sky focus-visible:outline-2 focus-visible:outline-navy"
+                  >
+                    Standard
+                  </button>
+                )}
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap justify-center gap-3">

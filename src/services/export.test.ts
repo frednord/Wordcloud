@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { A4_LANDSCAPE_300DPI, fileNameFor, fitRect, layoutPage, pngSize } from './export'
+import {
+  A4_LANDSCAPE_300DPI,
+  A4_LANDSCAPE_MM,
+  PAGE_SCALE_MAX,
+  PAGE_SCALE_MIN,
+  clampPageScale,
+  cloudSizeOnA4,
+  fileNameFor,
+  fitRect,
+  layoutPage,
+  pngSize,
+} from './export'
 import { CLOUD_SIZE } from './cloudGenerator'
 
 describe('A4 landscape page', () => {
@@ -41,6 +52,54 @@ describe('layoutPage', () => {
     expect(title).toBeDefined()
     expect(title!.y + title!.height).toBeLessThanOrEqual(cloud.y)
     expect(cloud.y + cloud.height).toBeLessThanOrEqual(A4_LANDSCAPE_300DPI.height)
+  })
+})
+
+describe('cloud size on the PDF page', () => {
+  const page = A4_LANDSCAPE_MM
+
+  it("is today's size at 100 %", () => {
+    for (const hasTitle of [false, true]) {
+      const before = layoutPage(CLOUD_SIZE.width, CLOUD_SIZE.height, page, hasTitle)
+      const at100 = layoutPage(CLOUD_SIZE.width, CLOUD_SIZE.height, page, hasTitle, 1)
+      expect(at100).toEqual(before)
+    }
+  })
+
+  it('shrinks the cloud around the middle of the page', () => {
+    const { cloud } = layoutPage(CLOUD_SIZE.width, CLOUD_SIZE.height, page, false, 0.5)
+    const full = layoutPage(CLOUD_SIZE.width, CLOUD_SIZE.height, page, false, 1).cloud
+    expect(cloud.width).toBeCloseTo(full.width / 2)
+    expect(cloud.x + cloud.width / 2).toBeCloseTo(page.width / 2)
+    expect(cloud.y + cloud.height / 2).toBeCloseTo(page.height / 2)
+  })
+
+  it('keeps the title just above a smaller cloud', () => {
+    const { cloud, title } = layoutPage(CLOUD_SIZE.width, CLOUD_SIZE.height, page, true, 0.5)
+    expect(cloud.y - (title!.y + title!.height)).toBeCloseTo(page.height * 0.015)
+  })
+
+  it('never lets a larger cloud leave the page or cover the title', () => {
+    for (const hasTitle of [false, true]) {
+      const { cloud, title } = layoutPage(CLOUD_SIZE.width, CLOUD_SIZE.height, page, hasTitle, PAGE_SCALE_MAX)
+      expect(cloud.x).toBeGreaterThan(0)
+      expect(cloud.y).toBeGreaterThan(0)
+      expect(cloud.x + cloud.width).toBeLessThan(page.width)
+      expect(cloud.y + cloud.height).toBeLessThan(page.height)
+      if (title) expect(title.y + title.height).toBeLessThanOrEqual(cloud.y)
+    }
+  })
+
+  it('gives the size in centimetres', () => {
+    const size = cloudSizeOnA4(CLOUD_SIZE, false, 1)
+    expect(size.height).toBeCloseTo(17.85, 1)
+    expect(size.width / size.height).toBeCloseTo(CLOUD_SIZE.width / CLOUD_SIZE.height, 2)
+  })
+
+  it('clamps sizes out of range', () => {
+    expect(clampPageScale(0.1)).toBe(PAGE_SCALE_MIN)
+    expect(clampPageScale(5)).toBe(PAGE_SCALE_MAX)
+    expect(clampPageScale(Number.NaN)).toBe(1)
   })
 })
 
