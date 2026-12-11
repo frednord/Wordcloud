@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cloud, FileDown, FolderOpen, ImageDown, LoaderCircle, Save, Sparkles } from 'lucide-react'
 import { clsx } from 'clsx'
 import { describeLineCount, parseInput } from './services/parser'
+import { levelFor, shownValue } from './services/sliderValue'
 import {
   CLOUD_SIZE,
   EXPORT_SCALE,
@@ -448,17 +449,17 @@ export default function App() {
                   min={0}
                   max={100}
                   step={1}
-                  value={sizeFilterDraft ?? String(Math.round(sizeFilter * 100))}
+                  value={sizeFilterDraft ?? String(shownValue(sizeFilter))}
                   onChange={(e) => {
                     const raw = e.target.value
                     setSizeFilterDraft(raw)
                     const value = Number(raw)
                     if (raw !== '' && Number.isInteger(value) && value >= 0 && value <= 100) {
-                      handleSizeFilter(value / 100)
+                      handleSizeFilter(levelFor(value))
                     }
                   }}
                   onBlur={() => setSizeFilterDraft(null)}
-                  aria-label="Visa ord, värde från 0 till 100"
+                  aria-label="Visa ord, värde från 0 (bara de största) till 100 (alla)"
                   className="w-20 rounded-xl border-2 border-slate-200 bg-white px-2 py-1 text-center text-lg font-medium text-slate-800 tabular-nums outline-none focus:border-sky"
                 />
               </label>
@@ -469,10 +470,10 @@ export default function App() {
               min={0}
               max={100}
               step={1}
-              value={Math.round(sizeFilter * 100)}
+              value={shownValue(sizeFilter)}
               onChange={(e) => {
                 setSizeFilterDraft(null)
-                handleSizeFilter(Number(e.target.value) / 100)
+                handleSizeFilter(levelFor(Number(e.target.value)))
               }}
               aria-describedby="size-filter-ends"
               aria-valuetext={
@@ -481,8 +482,8 @@ export default function App() {
               className="h-2 w-full cursor-pointer accent-navy"
             />
             <div id="size-filter-ends" className="flex justify-between text-base text-slate-600">
-              <span>Alla</span>
               <span>Bara de största</span>
+              <span>Alla</span>
             </div>
             <label className="flex items-center gap-2 text-base">
               <input

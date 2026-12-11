@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
+import { levelFor, shownValue } from './services/sliderValue'
 import { FakeRecognizer } from './test/fakeSpeech'
 
 describe('App (simple mode)', () => {
@@ -19,8 +20,8 @@ describe('App (simple mode)', () => {
   it('shows the word slider at "all words" with the layout locked', () => {
     render(<App />)
     const slider = screen.getByRole('slider', { name: 'Visa ord' })
-    expect(slider).toHaveValue('0')
-    expect(screen.getByRole('spinbutton', { name: /Visa ord, värde/ })).toHaveValue(0)
+    expect(slider).toHaveValue('100')
+    expect(screen.getByRole('spinbutton', { name: /Visa ord, värde/ })).toHaveValue(100)
     expect(screen.getByRole('checkbox', { name: /Lås placering/ })).toBeChecked()
     expect(screen.getByRole('checkbox', { name: 'Dela långa meningar på två rader' })).toBeChecked()
   })
@@ -56,6 +57,31 @@ describe('App (simple mode)', () => {
     // 300 is out of range, so the last valid value (30) stays.
     expect(box).toHaveValue(30)
     expect(screen.getByRole('slider', { name: 'Visa ord' })).toHaveValue('30')
+  })
+
+  it('reads older saves the same way: their 0.4 (40 % hidden) shows as 60', () => {
+    localStorage.setItem(
+      'wordcloud-last-project',
+      JSON.stringify({
+        version: 1,
+        mode: 'simple',
+        title: '',
+        text: 'Glad',
+        sizeFilter: 0.4,
+        updatedAt: '2026-12-10T00:00:00Z',
+      }),
+    )
+    render(<App />)
+    expect(screen.getByRole('slider', { name: 'Visa ord' })).toHaveValue('60')
+    expect(screen.getByRole('spinbutton', { name: /Visa ord, värde/ })).toHaveValue(60)
+  })
+
+  it('maps the shown value to the stored level and back', () => {
+    expect(shownValue(0)).toBe(100)
+    expect(shownValue(1)).toBe(0)
+    expect(levelFor(100)).toBe(0)
+    expect(levelFor(25)).toBe(0.75)
+    expect(shownValue(levelFor(37))).toBe(37)
   })
 
   it('has no example text in the title field', () => {
