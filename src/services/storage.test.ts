@@ -133,4 +133,10 @@ describe('autosave', () => {
     expect(parseProject(JSON.stringify(old))).toEqual(old)
     expect(parseProject(JSON.stringify({ ...old, sizeFilter: 2 }))).toBeNull()
   })
+
+  it('keeps the PDF size', () => {
+    const project = createProject('a', 'b', new Date(), { pdfScale: 0.7 })
+    expect(parseProject(serializeProject(project))?.pdfScale).toBe(0.7)
+    expect(parseProject(serializeProject({ ...project, pdfScale: -1 }))).toBeNull()
+  })
 })
