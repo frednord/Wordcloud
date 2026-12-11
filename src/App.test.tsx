@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
+import { FakeRecognizer } from './test/fakeSpeech'
 
 describe('App (simple mode)', () => {
   beforeEach(() => localStorage.clear())
@@ -72,5 +73,47 @@ describe('App (simple mode)', () => {
     const file = new File(['inte ett ordmoln'], 'fel.json', { type: 'application/json' })
     await user.upload(screen.getByLabelText('Välj en sparad ordmolnsfil'), file)
     expect(await screen.findByRole('alert')).toHaveTextContent('Filen kunde inte öppnas')
+  })
+})
+
+describe('App voice input', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    FakeRecognizer.instances = []
+  })
+  afterEach(() => {
+    delete (window as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
+  })
+
+  it('explains where voice input works when the browser has none', () => {
+    render(<App />)
+    expect(screen.queryByRole('button', { name: /Tala in/ })).not.toBeInTheDocument()
+    expect(screen.getByText('Tal-inmatning fungerar i Chrome, Edge och Safari.')).toBeInTheDocument()
+  })
+
+  it('adds each spoken sentence as a new line, and can undo the latest', async () => {
+    ;(window as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition = FakeRecognizer
+    const user = userEvent.setup()
+    render(<App />)
+    const words = screen.getByLabelText('Ord och meningar')
+    await user.type(words, 'Hjälpsam')
+
+    await user.click(screen.getByRole('button', { name: 'Tala in' }))
+    expect(screen.getByRole('status')).toHaveTextContent('Lyssnar på svenska')
+    expect(screen.getByText(/kan skicka ljudet till Google eller Apple/)).toBeInTheDocument()
+
+    const rec = FakeRecognizer.instances[0]
+    act(() => rec.say(['rolig att leka med', true]))
+    act(() => rec.say(['du är glad.', true]))
+    expect(words).toHaveValue('Hjälpsam\nRolig att leka med\nDu är glad')
+
+    await user.click(screen.getByRole('button', { name: 'Ångra senaste' }))
+    expect(words).toHaveValue('Hjälpsam\nRolig att leka med')
+
+    await user.click(screen.getByRole('button', { name: 'Sluta lyssna' }))
+    expect(screen.getByRole('button', { name: 'Tala in' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'OK' }))
+    expect(localStorage.getItem('wordcloud-speech-info-seen')).toBe('1')
   })
 })
