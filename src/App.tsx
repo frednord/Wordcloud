@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Cloud, FileDown, ImageDown, LoaderCircle, Sparkles } from 'lucide-react'
+import { Cloud, FileDown, FolderOpen, ImageDown, LoaderCircle, Save, Sparkles } from 'lucide-react'
 import { clsx } from 'clsx'
 import { parseInput } from './services/parser'
 import {
@@ -10,21 +10,14 @@ import {
   renderCloud,
   visibleIndices,
   type CloudItem,
-  type Placement,
+  type CloudLayout,
+  loadFonts,
+  visibleInLayout,
 } from './services/cloudGenerator'
 import { exportPdf, exportPng } from './services/export'
-import { createProject, loadLastProject, saveLastProject } from './services/storage'
+import { createProject, downloadProject, loadLastProject, readProjectFile, saveLastProject } from './services/storage'
 
 type Status = 'idle' | 'rendering' | 'ready' | 'error'
-
-/** The cloud on the canvas: what was drawn and where. */
-interface Layout {
-  /** The items that were laid out. */
-  items: CloudItem[]
-  placements: Placement[]
-  /** True when every item was laid out, so the slider can hide words in place. */
-  full: boolean
-}
 
 /** Wait this long after the slider stops before laying the cloud out again. */
 const RELAYOUT_DELAY = 350
@@ -59,8 +52,10 @@ export default function App() {
   // The entries the cloud on screen was made from.
   const sourceRef = useRef<ReturnType<typeof parseInput>>([])
   const [cloudItems, setCloudItems] = useState<CloudItem[]>([])
+  const [fileError, setFileError] = useState(false)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const layoutRef = useRef<Layout | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const layoutRef = useRef<CloudLayout | null>(null)
   const busyRef = useRef(false)
   const relayoutTimer = useRef<number | undefined>(undefined)
   // The latest slider settings, read when a render finishes.
@@ -86,8 +81,7 @@ export default function App() {
     const layout = layoutRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !layout || !ctx) return
-    const placed = new Set(layout.placements.map((p) => p.index))
-    drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visibleIndices(layout.items, level, placed))
+    drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visibleInLayout(layout, level))
   }
 
   /**
@@ -118,7 +112,8 @@ export default function App() {
         ;({ level, locked } = wanted)
         setProgress(0)
       }
-      if (locked) showLevel(wantedRef.current.level)
+      // Always show the redrawn version, so a saved and reopened cloud is pixel for pixel the same.
+      showLevel(wantedRef.current.level)
       setStatus('ready')
     } catch (error) {
       console.error(error)
@@ -173,6 +168,47 @@ export default function App() {
     if (locked ? !layout?.full : sizeFilter > 0) scheduleRelayout()
   }
 
+  /** Saves the text, the settings and, when there is one, the finished cloud. */
+  async function handleSaveFile() {
+    const layout = layoutRef.current
+    const cloud = status === 'ready' && layout ? { allItems: cloudItems, layout } : undefined
+    await downloadProject(createProject(title, text, new Date(), { sizeFilter, lockLayout, splitLines, cloud }))
+  }
+
+  /** Opens a saved file and draws its cloud exactly as it was saved. */
+  async function handleOpenFile(file: File) {
+    const project = await readProjectFile(file)
+    setFileError(project === null)
+    if (!project || busyRef.current) return
+    window.clearTimeout(relayoutTimer.current)
+    const level = project.sizeFilter ?? 0
+    const locked = project.lockLayout ?? true
+    setTitle(project.title)
+    setText(project.text)
+    setSizeFilter(level)
+    setLockLayout(locked)
+    setSplitLines(project.splitLines ?? true)
+    wantedRef.current = { level, locked }
+    sourceRef.current = parseInput(project.text)
+
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!project.cloud || !canvas || !ctx) {
+      layoutRef.current = null
+      setCloudItems([])
+      setStatus('idle')
+      return
+    }
+    await loadFonts()
+    canvas.width = CLOUD_SIZE.width
+    canvas.height = CLOUD_SIZE.height
+    const layout = project.cloud.layout
+    layoutRef.current = layout
+    setCloudItems(project.cloud.allItems)
+    drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visibleInLayout(layout, level))
+    setStatus('ready')
+  }
+
   async function handleExport(kind: 'pdf' | 'png') {
     const canvas = canvasRef.current
     if (!canvas || status !== 'ready') return
@@ -209,7 +245,6 @@ export default function App() {
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Till exempel Maja i klass 3B"
               className="rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-lg outline-none focus:border-sky"
             />
           </div>
@@ -370,6 +405,46 @@ export default function App() {
               )}
               Exportera PNG
             </button>
+          </div>
+
+          <div className="flex flex-col items-center gap-2">
+            <div className="flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleSaveFile()}
+                disabled={text.trim() === '' || status === 'rendering'}
+                className={clsx(buttonBase, 'px-4 text-navy hover:bg-sky/10')}
+              >
+                <Save aria-hidden className="size-5" />
+                Spara som fil
+              </button>
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={status === 'rendering'}
+                className={clsx(buttonBase, 'px-4 text-navy hover:bg-sky/10')}
+              >
+                <FolderOpen aria-hidden className="size-5" />
+                Öppna fil
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/json,.json"
+                className="hidden"
+                aria-label="Välj en sparad ordmolnsfil"
+                onChange={(e) => {
+                  const file = e.target.files?.[0]
+                  e.target.value = ''
+                  if (file) void handleOpenFile(file)
+                }}
+              />
+            </div>
+            {fileError && (
+              <p role="alert" className="text-base text-red-700">
+                Filen kunde inte öppnas. Välj en fil som sparats här.
+              </p>
+            )}
           </div>
         </section>
       </main>

@@ -230,7 +230,7 @@ describe('drawPlacements', () => {
     const at = (index: number, text: string): Placement => ({
       index,
       text,
-      transform: {} as DOMMatrix,
+      transform: [1, 0, 0, 1, 0, 0],
       font: '500 40px sans-serif',
       color: PALETTE.navy,
       x: index,

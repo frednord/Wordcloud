@@ -2,6 +2,39 @@ import { z } from 'zod'
 
 export const STORAGE_KEY = 'wordcloud-last-project'
 
+const itemSchema = z.object({
+  text: z.string(),
+  size: z.number().positive(),
+  color: z.string(),
+  style: z.enum(['regular', 'emphasis']),
+  importance: z.number(),
+  entry: z.number().int().nonnegative(),
+  lines: z.tuple([z.string(), z.string()]).optional(),
+})
+
+const placementSchema = z.object({
+  index: z.number().int().nonnegative(),
+  text: z.string(),
+  transform: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number(), z.number()]),
+  font: z.string(),
+  color: z.string(),
+  x: z.number(),
+  y: z.number(),
+})
+
+/** A saved cloud: every word and exactly where it was drawn. */
+export const cloudSchema = z.object({
+  /** All items the cloud was made from, which the slider chooses among. */
+  allItems: z.array(itemSchema),
+  layout: z.object({
+    items: z.array(itemSchema),
+    placements: z.array(placementSchema),
+    full: z.boolean(),
+  }),
+})
+
+export type SavedCloud = z.infer<typeof cloudSchema>
+
 export const projectSchema = z.object({
   version: z.literal(1),
   mode: z.enum(['simple', 'advanced']),
@@ -13,6 +46,8 @@ export const projectSchema = z.object({
   lockLayout: z.boolean().optional(),
   /** Whether long sentences may be split over two lines. Missing in older saves. */
   splitLines: z.boolean().optional(),
+  /** The finished cloud, in saved files. Without it the cloud is made again from the text. */
+  cloud: cloudSchema.optional(),
   updatedAt: z.string(),
 })
 
@@ -23,6 +58,7 @@ export interface ProjectSettings {
   sizeFilter?: number
   lockLayout?: boolean
   splitLines?: boolean
+  cloud?: SavedCloud
 }
 
 export function createProject(
@@ -60,6 +96,23 @@ export function loadLastProject(storage: Storage = localStorage): Project | null
   try {
     const json = storage.getItem(STORAGE_KEY)
     return json === null ? null : parseProject(json)
+  } catch {
+    return null
+  }
+}
+
+/** Downloads the project as a JSON file named after the title. */
+export async function downloadProject(project: Project): Promise<void> {
+  const { saveAs } = await import('file-saver')
+  const { fileNameFor } = await import('./export')
+  const blob = new Blob([serializeProject(project)], { type: 'application/json' })
+  saveAs(blob, fileNameFor(project.title, 'json'))
+}
+
+/** Reads a project file. Returns null when it is not a valid project. */
+export async function readProjectFile(file: Blob): Promise<Project | null> {
+  try {
+    return parseProject(await file.text())
   } catch {
     return null
   }

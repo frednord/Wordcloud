@@ -1,10 +1,67 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { STORAGE_KEY, createProject, loadLastProject, parseProject, saveLastProject, serializeProject } from './storage'
+import {
+  STORAGE_KEY,
+  createProject,
+  loadLastProject,
+  parseProject,
+  readProjectFile,
+  saveLastProject,
+  serializeProject,
+  type SavedCloud,
+} from './storage'
+
+const item = {
+  text: 'Du är en väldigt snäll och omtänksam vän',
+  size: 90,
+  color: '#16519f',
+  style: 'regular' as const,
+  importance: 1,
+  entry: 0,
+  lines: ['Du är en väldigt snäll', 'och omtänksam vän'] as [string, string],
+}
+const cloud: SavedCloud = {
+  allItems: [item, { ...item, size: 20, lines: undefined }],
+  layout: {
+    items: [item],
+    placements: [
+      {
+        index: 0,
+        text: 'Du är en väldigt snäll',
+        transform: [1, 0, 0, 1, 0, 0],
+        font: '500 90px Fredoka',
+        color: '#16519f',
+        x: 120.5,
+        y: 300.25,
+      },
+    ],
+    full: true,
+  },
+}
 
 describe('project JSON', () => {
   it('round-trips a project', () => {
     const project = createProject('Klass 3B', 'Glad\nSnäll', new Date('2026-12-10T12:00:00Z'))
     expect(parseProject(serializeProject(project))).toEqual(project)
+  })
+
+  it('round-trips a finished cloud exactly, placements included', () => {
+    const project = createProject('Maja', 'Glad', new Date('2026-12-11T10:00:00Z'), { cloud })
+    expect(parseProject(serializeProject(project))).toEqual(JSON.parse(serializeProject(project)))
+    expect(parseProject(serializeProject(project))?.cloud?.layout.placements[0]).toEqual(cloud.layout.placements[0])
+  })
+
+  it('rejects a cloud with broken placements', () => {
+    const broken = {
+      ...createProject('a', 'b'),
+      cloud: { ...cloud, layout: { ...cloud.layout, placements: [{ x: 1 }] } },
+    }
+    expect(parseProject(JSON.stringify(broken))).toBeNull()
+  })
+
+  it('reads a project file', async () => {
+    const project = createProject('Maja', 'Glad', new Date(), { cloud })
+    expect(await readProjectFile(new Blob([serializeProject(project)]))).not.toBeNull()
+    expect(await readProjectFile(new Blob(['inte json']))).toBeNull()
   })
 
   it('rejects broken or foreign JSON', () => {
