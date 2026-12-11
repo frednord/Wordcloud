@@ -15,6 +15,8 @@ import {
   splitInTwo,
   widestLine,
   fontWeightFor,
+  fontFor,
+  fontsInPlacements,
   visibleIndices,
   type Placement,
   maxFontSizeFor,
@@ -112,9 +114,44 @@ describe('buildCloudItems', () => {
 })
 
 describe('fontWeightFor', () => {
-  it('maps styles to CSS font weights', () => {
-    expect(fontWeightFor('regular')).toBe('500')
-    expect(fontWeightFor('emphasis')).toBe('italic 700')
+  it('uses the weight of the chosen font', () => {
+    expect(fontWeightFor({ style: 'regular', font: 'quicksand' })).toBe('500')
+    expect(fontWeightFor({ style: 'emphasis', font: 'pacifico' })).toBe('400')
+  })
+
+  it('keeps the old Fredoka styles for items saved without a font', () => {
+    expect(fontWeightFor({ style: 'regular' })).toBe('500')
+    expect(fontWeightFor({ style: 'emphasis' })).toBe('italic 700')
+  })
+})
+
+describe('fonts in the cloud', () => {
+  it('uses the default fonts, with about one in six items in script', () => {
+    const items = buildCloudItems([{ text: 'Glad', count: 1 }])
+    expect(new Set(items.map((i) => i.font))).toEqual(new Set(['quicksand', 'pacifico']))
+    const script = items.filter((i) => i.font === 'pacifico').length
+    expect(script / items.length).toBeGreaterThan(0.1)
+    expect(script / items.length).toBeLessThan(0.25)
+    expect(items.every((i) => (i.font === 'pacifico') === (i.style === 'emphasis'))).toBe(true)
+  })
+
+  it('uses only the chosen fonts', () => {
+    const items = buildCloudItems([{ text: 'Glad', count: 1 }], CLOUD_SIZE, { fonts: ['oswald', 'caveat', 'nunito'] })
+    expect(new Set(items.map((i) => i.font))).toEqual(new Set(['oswald', 'caveat', 'nunito']))
+  })
+
+  it('draws each item in its own font', () => {
+    const [item] = buildCloudItems([{ text: 'Glad', count: 1 }], CLOUD_SIZE, { fonts: ['playfair-display'] })
+    expect(fontFor(item)).toBe(`700 ${item.size}px "Playfair Display", serif`)
+  })
+
+  it('finds the fonts of a saved cloud from its placements', () => {
+    // Browsers may give the family back with or without quotes.
+    const fonts = fontsInPlacements([
+      { font: '400 90px "Pacifico", cursive' },
+      { font: '500 20px Quicksand, sans-serif' },
+    ])
+    expect(fonts.sort()).toEqual(['pacifico', 'quicksand'])
   })
 })
 

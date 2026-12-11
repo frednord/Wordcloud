@@ -107,6 +107,9 @@ describe('autosave', () => {
       lockLayout: false,
       splitLines: false,
     })
+    const withFonts = createProject('a', 'b', new Date(), { fonts: ['oswald', 'caveat'] })
+    expect(parseProject(serializeProject(withFonts))?.fonts).toEqual(['oswald', 'caveat'])
+    expect(parseProject(serializeProject({ ...withFonts, fonts: [] }))).toBeNull()
     const old = { version: 1, mode: 'simple', title: 'a', text: 'b', updatedAt: '2026-12-10T00:00:00Z' }
     expect(parseProject(JSON.stringify(old))).toEqual(old)
     expect(parseProject(JSON.stringify({ ...old, sizeFilter: 2 }))).toBeNull()
