@@ -15,6 +15,8 @@ import {
   visibleInLayout,
 } from './services/cloudGenerator'
 import { exportPdf, exportPng } from './services/export'
+import { appendLine, removeLastLine } from './services/speech'
+import { VoiceInput } from './components/VoiceInput'
 import { createProject, downloadProject, loadLastProject, readProjectFile, saveLastProject } from './services/storage'
 
 type Status = 'idle' | 'rendering' | 'ready' | 'error'
@@ -249,8 +251,8 @@ export default function App() {
             />
           </div>
 
-          <div className="flex flex-col gap-2">
-            <div className="flex items-baseline justify-between gap-4">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2">
+            <div className="col-span-2 row-start-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 self-center sm:col-span-1">
               <label htmlFor="words" className="text-lg font-medium">
                 Ord och meningar
               </label>
@@ -271,9 +273,15 @@ export default function App() {
               rows={12}
               aria-describedby="words-help"
               placeholder={'Du är en snäll vän\nBra på att pyssla\nHjälpsam'}
-              className="min-h-64 resize-y rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-lg leading-relaxed outline-none focus:border-sky"
+              className="col-span-2 row-start-2 min-h-48 max-sm:h-52 sm:min-h-64 resize-y rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-lg leading-relaxed outline-none focus:border-sky"
             />
-            <p id="words-help" className="text-base text-slate-600">
+            <VoiceInput
+              onAddLine={(line) => setText((current) => appendLine(current, line))}
+              onRemoveLine={(line) => setText((current) => removeLastLine(current, line))}
+              buttonClassName="col-span-2 row-start-3 w-full py-3 text-lg sm:col-span-1 sm:col-start-2 sm:row-start-1 sm:w-auto sm:py-2 sm:text-base"
+              statusClassName="col-span-2 row-start-4 sm:row-start-3"
+            />
+            <p id="words-help" className="col-span-2 row-start-5 text-base text-slate-600 sm:row-start-4">
               En sak per rad. Det som står flera gånger blir större.
               {entries.length > 0 && ` ${entries.length} olika ${entries.length === 1 ? 'rad' : 'rader'}.`}
             </p>
