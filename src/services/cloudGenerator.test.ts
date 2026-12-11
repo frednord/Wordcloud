@@ -5,8 +5,14 @@ import {
   PALETTE,
   estimateArea,
   ovalArea,
+  FEWEST_ITEMS,
   buildCloudItems,
+  drawPlacements,
+  fillOval,
+  itemsForLevel,
   fontWeightFor,
+  visibleIndices,
+  type Placement,
   maxFontSizeFor,
   minFontSize,
   paintOval,
@@ -100,5 +106,111 @@ describe('paintOval', () => {
     } as unknown as CanvasRenderingContext2D
     paintOval(ctx, 100, 200)
     expect(calls).toEqual(['fill #ffffff', 'rect', `fill ${PALETTE.background}`, 'begin', 'ellipse 48x98', 'fill'])
+  })
+})
+
+describe('visibleIndices', () => {
+  const entries = [
+    { text: 'Mod', count: 1 },
+    { text: 'Du är en väldigt snäll och omtänksam vän', count: 1 },
+    { text: 'Glad', count: 1 },
+  ]
+
+  it('shows everything at the far left', () => {
+    const items = buildCloudItems(entries)
+    expect(visibleIndices(items, 0).size).toBe(items.length)
+  })
+
+  it('shows each entry once at the far right, long sentences included', () => {
+    const items = buildCloudItems(entries)
+    const shown = [...visibleIndices(items, 1)].map((i) => items[i].text)
+    expect(shown.sort()).toEqual(entries.map((e) => e.text).sort())
+  })
+
+  it('hides the smaller copies first and fewer items the further right', () => {
+    const items = buildCloudItems(entries)
+    let previous = items.length
+    for (const level of [0.25, 0.5, 0.75, 1]) {
+      const shown = visibleIndices(items, level)
+      expect(shown.size).toBeLessThanOrEqual(previous)
+      previous = shown.size
+      const hidden = items.filter((_, i) => !shown.has(i))
+      const lowestShown = Math.min(...[...shown].map((i) => items[i].importance))
+      expect(hidden.every((item) => item.importance <= lowestShown)).toBe(true)
+    }
+  })
+
+  it('keeps only the most frequent entries when there are many', () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ text: `ord ${i}`, count: i < 3 ? 5 : 1 }))
+    const items = buildCloudItems(many)
+    const shown = [...visibleIndices(items, 1)].map((i) => items[i].text)
+    expect(shown).toHaveLength(FEWEST_ITEMS)
+    expect(shown).toEqual(expect.arrayContaining(['ord 0', 'ord 1', 'ord 2']))
+  })
+
+  it('picks among placed items only, so an entry whose largest copy did not fit still shows', () => {
+    const items = buildCloudItems(entries)
+    const firstMod = items.findIndex((i) => i.text === 'Mod')
+    const placed = new Set(items.map((_, i) => i).filter((i) => i !== firstMod))
+    const shown = [...visibleIndices(items, 1, placed)]
+    expect(shown).not.toContain(firstMod)
+    expect(shown.map((i) => items[i].text)).toContain('Mod')
+  })
+
+  it('handles an empty list', () => {
+    expect(visibleIndices([], 0.5).size).toBe(0)
+  })
+})
+
+describe('fillOval', () => {
+  it('enlarges a reduced list without making anything wider than the oval', () => {
+    const items = buildCloudItems([
+      { text: 'Mod', count: 1 },
+      { text: 'Du är en väldigt snäll och omtänksam vän', count: 1 },
+    ])
+    const shown = visibleIndices(items, 1)
+    const kept = items.filter((_, i) => shown.has(i))
+    const filled = fillOval(kept)
+    expect(estimateArea(filled)).toBeGreaterThan(estimateArea(kept))
+    for (const item of filled) expect(item.size).toBeLessThanOrEqual(maxFontSizeFor(item.text, CLOUD_SIZE))
+  })
+
+  it('leaves a cloud that already fills the oval unchanged', () => {
+    const entries = Array.from({ length: 300 }, (_, i) => ({ text: `Bra på sak nummer ${i}`, count: 1 }))
+    const items = buildCloudItems(entries)
+    expect(fillOval(items).map((i) => i.size)).toEqual(items.map((i) => i.size))
+  })
+
+  it('changes nothing at the far left of the slider', () => {
+    const items = buildCloudItems([{ text: 'Glad', count: 1 }])
+    expect(itemsForLevel(items, 0)).toEqual(items)
+    expect(itemsForLevel(items, 1)).toHaveLength(1)
+  })
+})
+
+describe('drawPlacements', () => {
+  it('repaints the oval and redraws only the visible items where they were', () => {
+    const drawn: string[] = []
+    const ctx = {
+      save: () => {},
+      restore: () => {},
+      setTransform: () => {},
+      fillRect: () => {},
+      beginPath: () => {},
+      ellipse: () => {},
+      fill: () => {},
+      fillText: (text: string, x: number, y: number) => drawn.push(`${text}@${x},${y}`),
+    } as unknown as CanvasRenderingContext2D
+    const at = (index: number, text: string): Placement => ({
+      index,
+      text,
+      transform: {} as DOMMatrix,
+      font: '500 40px sans-serif',
+      color: PALETTE.navy,
+      x: index,
+      y: index * 2,
+    })
+    drawPlacements(ctx, 100, 200, [at(0, 'Mod'), at(1, 'Glad'), at(2, 'Lugn')], new Set([0, 2]))
+    expect(drawn).toEqual(['Mod@0,0', 'Lugn@2,4'])
   })
 })

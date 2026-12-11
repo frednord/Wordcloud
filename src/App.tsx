@@ -2,11 +2,32 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cloud, FileDown, ImageDown, LoaderCircle, Sparkles } from 'lucide-react'
 import { clsx } from 'clsx'
 import { parseInput } from './services/parser'
-import { CLOUD_SIZE, buildCloudItems, renderCloud } from './services/cloudGenerator'
+import {
+  CLOUD_SIZE,
+  buildCloudItems,
+  drawPlacements,
+  itemsForLevel,
+  renderCloud,
+  visibleIndices,
+  type CloudItem,
+  type Placement,
+} from './services/cloudGenerator'
 import { exportPdf, exportPng } from './services/export'
 import { createProject, loadLastProject, saveLastProject } from './services/storage'
 
 type Status = 'idle' | 'rendering' | 'ready' | 'error'
+
+/** The cloud on the canvas: what was drawn and where. */
+interface Layout {
+  /** The items that were laid out. */
+  items: CloudItem[]
+  placements: Placement[]
+  /** True when every item was laid out, so the slider can hide words in place. */
+  full: boolean
+}
+
+/** Wait this long after the slider stops before laying the cloud out again. */
+const RELAYOUT_DELAY = 350
 
 const EXAMPLE = [
   'Du är en snäll vän',
@@ -32,28 +53,111 @@ export default function App() {
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
   const [exporting, setExporting] = useState<'pdf' | 'png' | null>(null)
+  const [sizeFilter, setSizeFilter] = useState(saved?.sizeFilter ?? 0)
+  const [lockLayout, setLockLayout] = useState(saved?.lockLayout ?? true)
+  const [cloudItems, setCloudItems] = useState<CloudItem[]>([])
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const layoutRef = useRef<Layout | null>(null)
+  const busyRef = useRef(false)
+  const relayoutTimer = useRef<number | undefined>(undefined)
+  // The latest slider settings, read when a render finishes.
+  const wantedRef = useRef({ level: sizeFilter, locked: lockLayout })
 
   const entries = useMemo(() => parseInput(text), [text])
+  const shownCount = useMemo(() => visibleIndices(cloudItems, sizeFilter).size, [cloudItems, sizeFilter])
 
   // Autosave the latest project, a moment after typing stops.
   useEffect(() => {
-    const id = window.setTimeout(() => saveLastProject(createProject(title, text)), 400)
+    const id = window.setTimeout(
+      () => saveLastProject(createProject(title, text, new Date(), { sizeFilter, lockLayout })),
+      400,
+    )
     return () => window.clearTimeout(id)
-  }, [title, text])
+  }, [title, text, sizeFilter, lockLayout])
 
-  async function handleGenerate() {
+  useEffect(() => () => window.clearTimeout(relayoutTimer.current), [])
+
+  /** Hides words in the locked layout without moving anything. */
+  function showLevel(level: number) {
     const canvas = canvasRef.current
-    if (!canvas || entries.length === 0) return
+    const layout = layoutRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !layout || !ctx) return
+    const placed = new Set(layout.placements.map((p) => p.index))
+    drawPlacements(ctx, canvas.width, canvas.height, layout.placements, visibleIndices(layout.items, level, placed))
+  }
+
+  /**
+   * Lays out the cloud for the current slider settings. Locked: every item is
+   * laid out and the slider hides the smaller ones in place. Unlocked: only
+   * the items that are shown are laid out, enlarged to fill the oval.
+   */
+  async function layOut(items: CloudItem[]) {
+    const canvas = canvasRef.current
+    if (!canvas || items.length === 0) return
+    busyRef.current = true
     setStatus('rendering')
     setProgress(0)
     try {
-      await renderCloud(canvas, buildCloudItems(entries), { onProgress: setProgress })
+      let { level, locked } = wantedRef.current
+      for (;;) {
+        if (locked) {
+          const placements = await renderCloud(canvas, items, { onProgress: setProgress })
+          layoutRef.current = { items, placements, full: true }
+        } else {
+          const kept = itemsForLevel(items, level)
+          const placements = await renderCloud(canvas, kept, { onProgress: setProgress })
+          layoutRef.current = { items: kept, placements, full: false }
+        }
+        // The slider may have moved while the words were being placed.
+        const wanted = wantedRef.current
+        if (wanted.locked ? locked : !locked && wanted.level === level) break
+        ;({ level, locked } = wanted)
+        setProgress(0)
+      }
+      if (locked) showLevel(wantedRef.current.level)
       setStatus('ready')
     } catch (error) {
       console.error(error)
       setStatus('error')
+    } finally {
+      busyRef.current = false
     }
+  }
+
+  async function handleGenerate() {
+    if (entries.length === 0 || busyRef.current) return
+    window.clearTimeout(relayoutTimer.current)
+    const items = buildCloudItems(entries)
+    setCloudItems(items)
+    await layOut(items)
+  }
+
+  /** Lays the cloud out again a moment after the slider stops, unless a layout is running. */
+  function scheduleRelayout() {
+    window.clearTimeout(relayoutTimer.current)
+    if (busyRef.current || cloudItems.length === 0) return
+    relayoutTimer.current = window.setTimeout(() => void layOut(cloudItems), RELAYOUT_DELAY)
+  }
+
+  function handleSizeFilter(level: number) {
+    setSizeFilter(level)
+    wantedRef.current = { ...wantedRef.current, level }
+    if (status !== 'ready' && status !== 'rendering') return
+    if (lockLayout && layoutRef.current?.full) {
+      if (!busyRef.current) showLevel(level)
+    } else {
+      scheduleRelayout()
+    }
+  }
+
+  function handleLockLayout(locked: boolean) {
+    setLockLayout(locked)
+    wantedRef.current = { ...wantedRef.current, locked }
+    if (status !== 'ready') return
+    const layout = layoutRef.current
+    // Locking needs every word laid out; unlocking lets the shown ones fill the oval.
+    if (locked ? !layout?.full : sizeFilter > 0) scheduleRelayout()
   }
 
   async function handleExport(kind: 'pdf' | 'png') {
@@ -179,6 +283,41 @@ export default function App() {
                 Något gick fel. Försök igen.
               </p>
             )}
+          </div>
+
+          <div className="flex w-full max-w-md flex-col gap-2">
+            <label htmlFor="size-filter" className="text-lg font-medium">
+              Visa ord
+            </label>
+            <input
+              id="size-filter"
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={Math.round(sizeFilter * 100)}
+              onChange={(e) => handleSizeFilter(Number(e.target.value) / 100)}
+              disabled={cloudItems.length === 0}
+              aria-describedby="size-filter-ends"
+              aria-valuetext={
+                cloudItems.length > 0 ? `Visar ${shownCount} av ${cloudItems.length} ord` : 'Visar alla ord'
+              }
+              className="h-2 w-full cursor-pointer accent-navy disabled:cursor-not-allowed disabled:opacity-50"
+            />
+            <div id="size-filter-ends" className="flex justify-between text-base text-slate-600">
+              <span>Alla</span>
+              <span>Bara de största</span>
+            </div>
+            <label className="flex items-center gap-2 text-base">
+              <input
+                type="checkbox"
+                checked={lockLayout}
+                onChange={(e) => handleLockLayout(e.target.checked)}
+                className="size-5 accent-navy"
+              />
+              Lås placering
+              <span className="text-slate-600">(orden ligger kvar när du drar)</span>
+            </label>
           </div>
 
           <div className="flex flex-wrap justify-center gap-3">
