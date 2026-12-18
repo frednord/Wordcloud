@@ -33,6 +33,7 @@ import {
 } from './services/export'
 import { appendLine, removeLastLine } from './services/speech'
 import { VoiceInput } from './components/VoiceInput'
+import { WordsInput } from './components/WordsInput'
 import {
   PROJECT_FILE_ACCEPT,
   createProject,
@@ -411,14 +412,15 @@ export default function App() {
                 </button>
               )}
             </div>
-            <textarea
+            <WordsInput
               id="words"
               value={text}
-              onChange={(e) => setText(e.target.value)}
+              onChange={setText}
               rows={12}
-              aria-describedby="words-help"
+              describedBy="words-help"
               placeholder={'Du är en snäll vän\nBra på att pyssla\nHjälpsam'}
-              className="col-span-2 row-start-2 min-h-48 max-sm:h-52 sm:min-h-64 resize-y rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-lg leading-relaxed outline-none focus:border-sky"
+              className="col-span-2 row-start-2"
+              textareaClassName="min-h-48 max-sm:h-52 sm:min-h-64"
             />
             <VoiceInput
               onAddLine={(line) => setText((current) => appendLine(current, line))}

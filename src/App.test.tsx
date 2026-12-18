@@ -189,3 +189,41 @@ describe('App voice input', () => {
     expect(localStorage.getItem('wordcloud-speech-info-seen')).toBe('1')
   })
 })
+
+describe('App removing a line', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('removes just the clicked line, and Ångra puts it back in place', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const words = screen.getByLabelText('Ord och meningar')
+    await user.type(words, 'Glad{Enter}Rolig att vara med{Enter}Glad')
+
+    await user.click(screen.getByRole('button', { name: 'Ta bort raden ”Rolig att vara med”' }))
+    expect(words).toHaveValue('Glad\nGlad')
+    expect(screen.getByText('Raden ”Rolig att vara med” togs bort.')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Ångra' }))
+    expect(words).toHaveValue('Glad\nRolig att vara med\nGlad')
+    expect(screen.queryByRole('button', { name: 'Ångra' })).not.toBeInTheDocument()
+  })
+
+  it('removes one copy of a repeated line', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const words = screen.getByLabelText('Ord och meningar')
+    await user.type(words, 'Glad{Enter}Snäll{Enter}Glad')
+
+    const crosses = screen.getAllByRole('button', { name: 'Ta bort raden ”Glad”' })
+    expect(crosses).toHaveLength(2)
+    await user.click(crosses[1])
+    expect(words).toHaveValue('Glad\nSnäll')
+  })
+
+  it('shows no cross for empty lines', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.type(screen.getByLabelText('Ord och meningar'), 'Glad{Enter}{Enter}')
+    expect(screen.getAllByRole('button', { name: /^Ta bort raden/ })).toHaveLength(1)
+  })
+})
